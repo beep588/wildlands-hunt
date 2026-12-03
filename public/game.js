@@ -632,6 +632,70 @@ class SoundEngine {
     this.playNoiseBurst({ buf: 'white', duration: 0.45, filterType: 'bandpass', freqStart: 4200, freqEnd: 2600, q: 1.2, gainPeak: 0.12, attack: 0.04 });
     this.playNoiseBurst({ buf: 'pink', startOffset: 0.12, duration: 0.32, filterType: 'bandpass', freqStart: 1800, freqEnd: 1100, q: 1.6, gainPeak: 0.1, attack: 0.03 });
   }
+
+  playDogWhistle() {
+    if (!this.ctx || !this.pinkBuf) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2150, now);
+    osc.frequency.exponentialRampToValueAtTime(2750, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(2400, now + 0.32);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+    osc.connect(g); g.connect(this.master);
+    osc.start(now); osc.stop(now + 0.38);
+    this.playNoiseBurst({ buf: 'pink', duration: 0.28, filterType: 'bandpass', freqStart: 3200, freqEnd: 2400, q: 2.5, gainPeak: 0.05, attack: 0.02 });
+  }
+
+  playDogBark() {
+    if (!this.ctx || !this.brownBuf) return;
+    // Realistic throaty Golden Retriever bark (formant-filtered noise bursts!)
+    [0, 0.21].forEach(off => {
+      this.playNoiseBurst({ buf: 'brown', startOffset: off, duration: 0.14, filterType: 'bandpass', freqStart: 420, freqEnd: 190, q: 2.4, gainPeak: 0.42, attack: 0.008, reverbAmt: 0.3 });
+      this.playNoiseBurst({ buf: 'pink', startOffset: off, duration: 0.11, filterType: 'bandpass', freqStart: 950, freqEnd: 380, q: 2.8, gainPeak: 0.22, attack: 0.006 });
+    });
+  }
+
+  playClayLaunch() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Spring-arm skeet thrower mechanical clack + whoosh
+    this.playNoiseBurst({ buf: 'white', duration: 0.07, filterType: 'bandpass', freqStart: 2200, freqEnd: 750, q: 2.0, gainPeak: 0.28, attack: 0.002 });
+    this.playNoiseBurst({ buf: 'pink', startOffset: 0.03, duration: 0.18, filterType: 'bandpass', freqStart: 900, freqEnd: 1850, q: 1.4, gainPeak: 0.16, attack: 0.01 });
+  }
+
+  playClayShatter() {
+    if (!this.ctx || !this.whiteBuf) return;
+    // Crisp terracotta clay disc shatter burst!
+    this.playNoiseBurst({ buf: 'white', duration: 0.13, filterType: 'highpass', freqStart: 2800, freqEnd: 1600, q: 0.9, gainPeak: 0.34, attack: 0.002, reverbAmt: 0.28 });
+    this.playNoiseBurst({ buf: 'pink', startOffset: 0.03, duration: 0.15, filterType: 'bandpass', freqStart: 1900, freqEnd: 850, q: 1.8, gainPeak: 0.22, attack: 0.003 });
+  }
+
+  playChestOpen() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Rusty latch pop + wooden lid creak + metallic coin cascade
+    this.playNoiseBurst({ buf: 'brown', duration: 0.22, filterType: 'bandpass', freqStart: 320, freqEnd: 540, q: 3.0, gainPeak: 0.25, attack: 0.01 });
+    const now = this.ctx.currentTime;
+    [1820, 2240, 2710, 3150].forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + 0.08 + idx * 0.055);
+      g.gain.setValueAtTime(0.0001, now + 0.08 + idx * 0.055);
+      g.gain.linearRampToValueAtTime(0.06, now + 0.085 + idx * 0.055);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.32 + idx * 0.055);
+      osc.connect(g); g.connect(this.master);
+      osc.start(now + 0.08 + idx * 0.055); osc.stop(now + 0.35 + idx * 0.055);
+    });
+  }
+
+  playGliderDeploy() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Ripstop nylon delta wing snapping taut in alpine wind
+    this.playNoiseBurst({ buf: 'pink', duration: 0.28, filterType: 'bandpass', freqStart: 520, freqEnd: 1450, q: 0.9, gainPeak: 0.34, attack: 0.015, reverbAmt: 0.3 });
+  }
 }
 
 const sound = new SoundEngine();
@@ -2605,6 +2669,171 @@ const pondBoat = {
   });
 }
 
+// ============================================================================
+// EVEN MORE FUN: Hang Glider + Hunting Dog (U) + Treasure Chests + Clay Skeet!
+// ============================================================================
+const chestsMap = new Map();
+const clayDiscs = [];
+let skeetWaveHits = 0;
+let skeetWaveTotal = 0;
+const SKEET_MACHINE = { x: 14.5, z: 5.0, y: T.getHeight(14.5, 5.0) };
+
+// Build Clay Skeet Launcher Machine right at Hunter's Camp Shooting Range!
+{
+  const sg = new THREE.Group();
+  sg.position.set(SKEET_MACHINE.x, SKEET_MACHINE.y, SKEET_MACHINE.z);
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.95, 10), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 }));
+  stand.position.y = 0.48; sg.add(stand);
+  const hopper = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.45, 12), new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.45 }));
+  hopper.position.y = 1.12; sg.add(hopper);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.95), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.5, roughness: 0.4 }));
+  arm.position.set(0, 1.32, -0.35); arm.rotation.x = 0.35; sg.add(arm);
+  scene.add(sg);
+}
+
+// 3D Swept-Wing Alpine Hang Glider (press Space in mid-air to deploy!)
+const gliderMesh = new THREE.Group();
+{
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55, side: THREE.DoubleSide });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5, side: THREE.DoubleSide });
+  const barMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.25 });
+  const wingGeo = new THREE.ConeGeometry(2.6, 2.3, 3);
+  const wing = new THREE.Mesh(wingGeo, wingMat);
+  wing.rotation.x = -Math.PI / 2;
+  wing.scale.set(1.45, 1.0, 0.14);
+  wing.position.set(0, 1.15, -0.15);
+  gliderMesh.add(wing);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.05, 0.38), accentMat);
+  stripe.position.set(0, 1.06, 0.28);
+  gliderMesh.add(stripe);
+  const keel = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.4, 8), barMat);
+  keel.rotation.x = Math.PI / 2; keel.position.set(0, 1.02, -0.1);
+  gliderMesh.add(keel);
+  const ctrlBar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.3, 8), barMat);
+  ctrlBar.rotation.z = Math.PI / 2; ctrlBar.position.set(0, 0.12, -0.45);
+  gliderMesh.add(ctrlBar);
+  [-0.58, 0.58].forEach(sx => {
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.98, 6), barMat);
+    strut.position.set(sx * 0.55, 0.58, -0.35);
+    strut.rotation.z = sx > 0 ? 0.52 : -0.52;
+    gliderMesh.add(strut);
+  });
+  gliderMesh.visible = false;
+  scene.add(gliderMesh);
+}
+
+// Loyal Realistic 3D Hunting Dog Companion (Press U to call/whistle!)
+const huntingDog = {
+  active: false,
+  mesh: new THREE.Group(),
+  pos: new THREE.Vector3(2, T.getHeight(2, 3), 3),
+  yaw: 0, speed: 0, animPhase: 0, barkTimer: 2.5, legs: [], tail: null
+};
+{
+  const dogCoat = new THREE.MeshStandardMaterial({ map: furTex, color: 0xc88a45, roughness: 0.85 });
+  const dogBelly = new THREE.MeshStandardMaterial({ map: furTex, color: 0xe6c38d, roughness: 0.9 });
+  const noseMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.4 });
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.52, 8, 12), dogCoat);
+  body.rotation.x = Math.PI / 2; body.position.set(0, 0.52, 0); body.castShadow = true;
+  huntingDog.mesh.add(body);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), dogBelly);
+  chest.position.set(0, 0.52, 0.24); huntingDog.mesh.add(chest);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.032, 6, 12), collarMat);
+  collar.rotation.x = Math.PI / 2 - 0.3; collar.position.set(0, 0.64, 0.34); huntingDog.mesh.add(collar);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), dogCoat);
+  head.position.set(0, 0.74, 0.44); huntingDog.mesh.add(head);
+  const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.14, 6, 8), dogBelly);
+  snout.rotation.x = Math.PI / 2; snout.position.set(0, 0.7, 0.58); huntingDog.mesh.add(snout);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 6), noseMat);
+  nose.position.set(0, 0.72, 0.68); huntingDog.mesh.add(nose);
+  [-0.14, 0.14].forEach(ex => {
+    const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.14, 5, 8), dogCoat);
+    ear.position.set(ex, 0.72, 0.4); ear.rotation.z = ex > 0 ? -0.35 : 0.35;
+    huntingDog.mesh.add(ear);
+  });
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, 0.58, -0.34);
+  const tailMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.34, 6, 8), dogCoat);
+  tailMesh.rotation.x = -0.8; tailMesh.position.set(0, 0.14, -0.14);
+  tailPivot.add(tailMesh);
+  huntingDog.mesh.add(tailPivot);
+  huntingDog.tail = tailPivot;
+
+  [[-0.12, 0.42, 0.24], [0.12, 0.42, 0.24], [-0.12, 0.42, -0.24], [0.12, 0.42, -0.24]].forEach(([lx, ly, lz]) => {
+    const lp = new THREE.Group(); lp.position.set(lx, ly, lz);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.32, 6, 8), dogCoat);
+    leg.position.y = -0.2; lp.add(leg);
+    huntingDog.mesh.add(lp);
+    huntingDog.legs.push(lp);
+  });
+  huntingDog.mesh.visible = false;
+  scene.add(huntingDog.mesh);
+}
+
+function buildChestMesh() {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x6b3e1e, roughness: 0.85 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.85, roughness: 0.25 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.55, 0.72), woodMat);
+  base.position.y = 0.28; g.add(base);
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 1.05, 10, 1, false, 0, Math.PI), woodMat);
+  lid.rotation.z = Math.PI / 2; lid.position.y = 0.55; g.add(lid);
+  [-0.36, 0.36].forEach(bx => {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.76), goldMat);
+    band.position.set(bx, 0.34, 0); g.add(band);
+  });
+  const lock = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.08), goldMat);
+  lock.position.set(0, 0.48, 0.37); g.add(lock);
+  const shimmer = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+  shimmer.position.y = 1.18; g.add(shimmer);
+  g.userData.shimmer = shimmer;
+  return g;
+}
+
+function upsertChestClient(cData) {
+  let entry = chestsMap.get(cData.id);
+  if (!entry) {
+    const mesh = buildChestMesh();
+    mesh.position.set(cData.x, cData.y, cData.z);
+    mesh.visible = !!cData.alive;
+    scene.add(mesh);
+    entry = { data: { ...cData }, mesh };
+    chestsMap.set(cData.id, entry);
+  } else {
+    entry.data = { ...cData };
+    entry.mesh.position.set(cData.x, cData.y, cData.z);
+    entry.mesh.visible = !!cData.alive;
+  }
+}
+
+function launchClaySkeetBurst() {
+  skeetWaveHits = 0;
+  skeetWaveTotal = 3;
+  showScorePopup('🟠 PULL! 3 CLAY SKEETS LAUNCHING — BLAST THEM OUT OF THE SKY!');
+  for (let i = 0; i < 3; i++) {
+    setTimeout(() => {
+      if (!state.joined) return;
+      sound.playClayLaunch();
+      const id = `clay_${Date.now()}_${i}`;
+      const disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.36, 0.09, 14),
+        new THREE.MeshBasicMaterial({ color: 0xf97316 })
+      );
+      disc.position.set(SKEET_MACHINE.x, SKEET_MACHINE.y + 1.5, SKEET_MACHINE.z);
+      disc.userData.clayId = id;
+      scene.add(disc);
+      const angle = 0.08 + (i - 1) * 0.28 + (Math.random() - 0.5) * 0.14;
+      const spd = 16.5 + Math.random() * 4.0;
+      clayDiscs.push({
+        id, mesh: disc, alive: true, life: 4.5,
+        vel: new THREE.Vector3(Math.cos(angle) * spd, 12.5 + Math.random() * 2.5, Math.sin(angle) * spd)
+      });
+    }, i * 1100);
+  }
+}
+
 // Smooth Organic Clouds
 const clouds = [];
 {
@@ -2731,7 +2960,7 @@ const state = {
 
   recoilPitch: 0, recoilZ: 0, boltAnim: 0, muzzleFlashTimer: 0,
   bobPhase: 0, stepAccum: 0, swayX: 0, swayY: 0,
-  traps: 3, safeMode: false, inBoat: false, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, atvVelY: 0, atvAirTime: 0, atvJumpStart: null, lastAtvSend: 0, zipline: null, geyserCooldown: 0,
+  traps: 3, safeMode: false, gliding: false, inBoat: false, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, atvVelY: 0, atvAirTime: 0, atvJumpStart: null, lastAtvSend: 0, zipline: null, geyserCooldown: 0,
   worldTime: 0.44, activeEvent: null, lastNetSend: 0
 };
 
@@ -3436,6 +3665,10 @@ socket.on('worldInit', (data) => {
   trapsMap.clear();
   (data.traps || []).forEach(upsertTrapClient);
 
+  for (const c of chestsMap.values()) scene.remove(c.mesh);
+  chestsMap.clear();
+  (data.chests || []).forEach(upsertChestClient);
+
   state.weather = data.weather || 'clear';
   sound.setRain(state.weather === 'rain');
   updateSupplyCrateClient(data.supplyDrop || null);
@@ -3796,6 +4029,29 @@ socket.on('campfireRoasted', (evt) => {
   showScorePopup('🔥 ROASTED CAMPFIRE SNACK! (+35 HP & Full Stamina)');
 });
 
+socket.on('chestLooted', (evt) => {
+  const c = chestsMap.get(evt.id);
+  if (c) { c.data.alive = false; c.mesh.visible = false; }
+  sound.playChestOpen();
+  const pos = new THREE.Vector3(evt.x, evt.y + 0.6, evt.z);
+  for (let i = 0; i < 16; i++) {
+    const coin = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 1 }));
+    coin.scale.setScalar(0.8); coin.position.copy(pos); scene.add(coin);
+    impactParticles.push({ mesh: coin, vel: new THREE.Vector3((Math.random() - 0.5) * 6, 4 + Math.random() * 5, (Math.random() - 0.5) * 6), life: 1.0, maxLife: 1.0, isBlood: false });
+  }
+  if (evt.looterId === state.selfId) {
+    showScorePopup('💰 TREASURE CHEST FOUND! +200 PTS • +100 WOOD • +1 MEDKIT • +1 TRAP!');
+  } else {
+    addKillFeed(`💰 ${evt.looterName} found a Hidden Treasure Chest!`, '#fde047');
+  }
+});
+socket.on('chestRespawned', upsertChestClient);
+
+socket.on('skeetConfirmed', (evt) => {
+  showHitmarker(true);
+  showScorePopup(evt.sweep ? `🏆 PERFECT 3/3 CLAY SWEEP! (+${evt.points} PTS)` : `🟠 CLAY SHATTERED! (+${evt.points} PTS)`);
+});
+
 socket.on('outlawSpawned', upsertOutlawClient);
 socket.on('outlawRemoved', ({ id }) => {
   const o = outlawsMap.get(id);
@@ -4006,10 +4262,12 @@ function castRayForShot(spreadX = 0, spreadY = 0, maxRange = 280) {
   for (const o of outlawsMap.values()) if (o.state !== 'dead') animalRoots.push(o.mesh);
   for (const b of barrelsMap.values()) if (b.data.alive) animalRoots.push(b.mesh);
   for (let i = 0; i < shootingTargets.length; i++) animalRoots.push(shootingTargets[i].disc);
+  for (let i = 0; i < clayDiscs.length; i++) if (clayDiscs[i].alive) animalRoots.push(clayDiscs[i].mesh);
 
   let hitPlayerId = null;
   let hitOutlawId = null;
   let hitBarrelId = null;
+  let hitClayId = null;
   let hitTargetIdx = null;
   let targetBullseye = false;
   const targetHits = raycaster.intersectObjects(animalRoots, true);
@@ -4021,6 +4279,7 @@ function castRayForShot(spreadX = 0, spreadY = 0, maxRange = 280) {
     hitPlayerId = h.object.userData.playerId || null;
     hitOutlawId = h.object.userData.outlawId || null;
     hitBarrelId = h.object.userData.barrelId || null;
+    hitClayId = h.object.userData.clayId || null;
     if (typeof h.object.userData.targetIdx === 'number') {
       hitTargetIdx = h.object.userData.targetIdx;
       const center = new THREE.Vector3();
@@ -4030,7 +4289,7 @@ function castRayForShot(spreadX = 0, spreadY = 0, maxRange = 280) {
     isHeadshot = h.object.userData.part === 'head';
     hitTerrain = false;
   }
-  return { endPoint, hitTerrain, hitAnimalId, hitPlayerId, hitOutlawId, hitBarrelId, hitTargetIdx, targetBullseye, isHeadshot, distance: closestDist, dir: raycaster.ray.direction.clone() };
+  return { endPoint, hitTerrain, hitAnimalId, hitPlayerId, hitOutlawId, hitBarrelId, hitClayId, hitTargetIdx, targetBullseye, isHeadshot, distance: closestDist, dir: raycaster.ray.direction.clone() };
 }
 
 const casingGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.045, 6);
@@ -4288,12 +4547,24 @@ function tryChopTree() {
     showScorePopup(`⚡ RIDING ${nearZip.name.toUpperCase()}! (Press E to drop)`);
     return;
   }
-  // 7. Loot landed Supply Drop
+  // 7. Open nearby Hidden Golden Treasure Chest!
+  for (const c of chestsMap.values()) {
+    if (c.data.alive && Math.hypot(state.pos.x - c.data.x, state.pos.z - c.data.z) <= 5.2) {
+      socket.emit('lootChest', { id: c.data.id });
+      return;
+    }
+  }
+  // 8. Trigger Clay Pigeon Skeet Thrower at Shooting Range!
+  if (Math.hypot(state.pos.x - SKEET_MACHINE.x, state.pos.z - SKEET_MACHINE.z) <= 5.0) {
+    launchClaySkeetBurst();
+    return;
+  }
+  // 9. Loot landed Supply Drop
   if (supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2) {
     socket.emit('lootCrate');
     return;
   }
-  // 8. Roast snack at Campfire or Cabin Fireplace!
+  // 10. Roast snack at Campfire or Cabin Fireplace!
   const cf = worldObjects.campfire;
   const nearCamp = Math.hypot(state.pos.x - cf.x, state.pos.z - cf.z) <= 4.8;
   const nearCabFire = Math.hypot(state.pos.x - cabinInfo.x, state.pos.z - cabinInfo.z) <= 5.2;
@@ -4301,7 +4572,7 @@ function tryChopTree() {
     socket.emit('campfireRoast');
     return;
   }
-  // 9. Chop nearby pine tree for Wood
+  // 11. Chop nearby pine tree for Wood
   socket.emit('chopTree');
 }
 
@@ -4309,6 +4580,22 @@ function handleWorldPropShot(r) {
   if (r.hitBarrelId) {
     socket.emit('shootBarrel', { id: r.hitBarrelId });
     spawnImpactBurst(r.endPoint, 0xff9f1c);
+  } else if (r.hitClayId) {
+    const idx = clayDiscs.findIndex(c => c.id === r.hitClayId && c.alive);
+    if (idx !== -1) {
+      const c = clayDiscs[idx];
+      c.alive = false;
+      scene.remove(c.mesh);
+      clayDiscs.splice(idx, 1);
+      sound.playClayShatter();
+      for (let k = 0; k < 12; k++) {
+        const sh = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 1 }));
+        sh.scale.setScalar(0.65); sh.position.copy(r.endPoint); scene.add(sh);
+        impactParticles.push({ mesh: sh, vel: new THREE.Vector3((Math.random() - 0.5) * 9, 2 + Math.random() * 6, (Math.random() - 0.5) * 9), life: 0.75, maxLife: 0.75, isBlood: false });
+      }
+      skeetWaveHits++;
+      socket.emit('skeetHit', { sweep: skeetWaveTotal === 3 && skeetWaveHits === 3 });
+    }
   } else if (r.hitTargetIdx !== null) {
     socket.emit('shootTarget', { targetIdx: r.hitTargetIdx, distance: Math.round(r.distance), bullseye: !!r.targetBullseye });
     spawnImpactBurst(r.endPoint, 0xfef08a);
@@ -4343,6 +4630,7 @@ function fireWeapon(drawPower = 1.0) {
       pellets.push({ x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z });
       spawnTracer(muzzleOrigin, r.endPoint, 0xffcc66);
       if (r.hitBarrelId && triggeredBarrel !== r.hitBarrelId) { triggeredBarrel = r.hitBarrelId; handleWorldPropShot(r); }
+      else if (r.hitClayId) { handleWorldPropShot(r); }
       else if (r.hitTargetIdx !== null && !triggeredTarget) { triggeredTarget = true; handleWorldPropShot(r); }
       else if (r.hitPlayerId) { hitPlayerId = r.hitPlayerId; pvpHead = pvpHead || r.isHeadshot; spawnBloodSpray(r.endPoint, 16, 7.2, r.dir); }
       else if (r.hitOutlawId) { hitOutlawId = r.hitOutlawId; pvpHead = pvpHead || r.isHeadshot; spawnBloodSpray(r.endPoint, 16, 7.2, r.dir); }
@@ -4355,7 +4643,7 @@ function fireWeapon(drawPower = 1.0) {
     sound.playGunshot(0, 'bow');
     const r = castRayForShot(0, 0, 42 + drawPower * 125);
     spawnFlyingArrow(muzzleOrigin, r.endPoint);
-    if (r.hitBarrelId || r.hitTargetIdx !== null) handleWorldPropShot(r);
+    if (r.hitBarrelId || r.hitClayId || r.hitTargetIdx !== null) handleWorldPropShot(r);
     else if (r.hitAnimalId || r.hitPlayerId || r.hitOutlawId) spawnBloodSpray(r.endPoint, 16, 6.0, r.dir);
     else if (r.hitTerrain) spawnImpactBurst(r.endPoint, 0xd6c7a1);
     socket.emit('playerShoot', { weapon: 'bow', drawPower, origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, dir: { x: r.dir.x, y: r.dir.y, z: r.dir.z }, endPoint: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z }, hitAnimalId: r.hitAnimalId, hitPlayerId: r.hitPlayerId, hitOutlawId: r.hitOutlawId, isHeadshot: r.isHeadshot, hitTerrain: r.hitTerrain });
@@ -4373,7 +4661,7 @@ function fireWeapon(drawPower = 1.0) {
 
     const r = castRayForShot(0, 0, isSniper ? 340 : 250);
     spawnTracer(muzzleOrigin, r.endPoint, isSniper ? 0xfb923c : 0xffe58f);
-    if (r.hitBarrelId || r.hitTargetIdx !== null) handleWorldPropShot(r);
+    if (r.hitBarrelId || r.hitClayId || r.hitTargetIdx !== null) handleWorldPropShot(r);
     else if (r.hitAnimalId || r.hitPlayerId || r.hitOutlawId) spawnBloodSpray(r.endPoint, isSniper ? 28 : 18, isSniper ? 8.5 : 6.5, r.dir);
     else if (r.hitTerrain) spawnImpactBurst(r.endPoint, 0xd6c7a1);
 
@@ -4627,6 +4915,19 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyE') tryChopTree();
   else if (e.code === 'KeyP') socket.emit('toggleSafeMode');
   else if (e.code === 'KeyJ') socket.emit('launchFirework', { x: state.pos.x, y: state.pos.y + 1.8, z: state.pos.z });
+  else if (e.code === 'KeyU') {
+    huntingDog.active = !huntingDog.active;
+    huntingDog.mesh.visible = huntingDog.active;
+    sound.playDogWhistle();
+    if (huntingDog.active) {
+      huntingDog.pos.set(state.pos.x - Math.sin(state.yaw) * 2.5, state.pos.y, state.pos.z - Math.cos(state.yaw) * 2.5);
+      huntingDog.mesh.position.copy(huntingDog.pos);
+      setTimeout(() => sound.playDogBark(), 260);
+      showScorePopup('🐕 BUDDY THE HUNTING DOG JOINED YOU! (Sniffs out Chests & Trophy Game)');
+    } else {
+      showScorePopup('🐕 Sent Buddy back to Hunter\'s Camp (Press U to call anytime)');
+    }
+  }
   else if (e.code === 'KeyH') socket.emit('useMedkit');
   else if (e.code === 'KeyZ' && state.weapon === 'hammer') cycleBuildPiece(-1);
   else if (e.code === 'KeyX' && state.weapon === 'hammer') cycleBuildPiece(1);
@@ -4646,7 +4947,22 @@ window.addEventListener('keydown', (e) => {
   }
   else if (e.code === 'KeyC') state.crouching = !state.crouching;
   else if (e.code === 'ShiftLeft' && state.weapon !== 'fishing_rod' && state.weapon !== 'hammer') state.aiming = true;
-  else if (e.code === 'Space' && state.onGround) { state.vel.y = 8.4; state.onGround = false; state.crouching = false; }
+  else if (e.code === 'Space') {
+    if (state.gliding) {
+      state.gliding = false;
+      sound.updateZiplineSound(false, 0);
+    } else if (state.onGround && !state.drivingAtvId && !state.inBoat && !state.zipline) {
+      state.vel.y = 8.4; state.onGround = false; state.crouching = false;
+    } else if (!state.onGround && !state.drivingAtvId && !state.inBoat && !state.zipline) {
+      const gH = getWalkableSurfaceHeight(state.pos.x, state.pos.z, state.pos.y);
+      if (state.pos.y > gH + 1.8) {
+        state.gliding = true;
+        state.aiming = false;
+        sound.playGliderDeploy();
+        showScorePopup('🪂 HANG GLIDER DEPLOYED! Steer with Mouse • [Space] to Fold');
+      }
+    }
+  }
 });
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
@@ -4989,6 +5305,15 @@ function renderRadar(elapsed) {
     ctx.fillStyle = '#facc15';
     ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
   });
+  // Hidden Treasure Chests (detected within 48m, or 90m when Buddy the Hunting Dog is out!)
+  const chestRange = huntingDog.active ? 95 : 48;
+  for (const c of chestsMap.values()) {
+    if (!c.data.alive) continue;
+    const p = toRadar(c.data.x, c.data.z);
+    if (p.dist > chestRange) continue;
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3.0 + Math.sin(elapsed * 8) * 0.9, 0, Math.PI * 2); ctx.fill();
+  }
 
   // Player-built cabins, lodges, treehouses, towers & campfires on radar
   for (const { data: b } of buildingsMap.values()) {
@@ -5510,6 +5835,34 @@ function animate() {
       state.onGround = true;
       horizSpeed = Math.abs(pondBoat.speed);
       state.moveState = 'idle';
+    } else if (state.gliding) {
+      // === SOARING ALPINE HANG GLIDER PHYSICS ===
+      sound.updateAtvEngine(false, 0);
+      sound.updateZiplineSound(true, 0.72);
+      const glideSpd = inputForward > 0 ? 18.5 : (inputForward < 0 ? 11.5 : 15.2);
+      const gx = -Math.sin(state.yaw) * glideSpd + Math.cos(state.yaw) * inputRight * 4.5;
+      const gz = -Math.cos(state.yaw) * glideSpd - Math.sin(state.yaw) * inputRight * 4.5;
+      state.vel.x = THREE.MathUtils.lerp(state.vel.x, gx, Math.min(1, dt * 4.5));
+      state.vel.z = THREE.MathUtils.lerp(state.vel.z, gz, Math.min(1, dt * 4.5));
+      state.vel.y = THREE.MathUtils.lerp(state.vel.y, -2.05, Math.min(1, dt * 5.0));
+
+      state.pos.x += state.vel.x * dt;
+      state.pos.z += state.vel.z * dt;
+      state.pos.y += state.vel.y * dt;
+      resolveWorldCollisions(state.pos);
+
+      const floorH = getWalkableSurfaceHeight(state.pos.x, state.pos.z, state.pos.y);
+      if (state.pos.y <= floorH) {
+        state.pos.y = floorH;
+        state.vel.y = 0;
+        state.onGround = true;
+        state.gliding = false;
+        sound.updateZiplineSound(false, 0);
+      } else {
+        state.onGround = false;
+      }
+      horizSpeed = Math.hypot(state.vel.x, state.vel.z);
+      state.moveState = 'jump';
     } else {
       sound.updateAtvEngine(false, 0);
       sound.updateZiplineSound(false, 0);
@@ -5574,7 +5927,82 @@ function animate() {
       }
     }
 
-    // Ambient Geyser Steam Puffs, Idle Rowboat Bobbing & Sky Fireworks!
+    // Ambient Geyser Steam Puffs, Idle Rowboat Bobbing, Glider Wing, Hunting Dog, Clay Skeets, Chests & Sky Fireworks!
+    gliderMesh.visible = !!state.gliding;
+    if (state.gliding) {
+      gliderMesh.position.set(state.pos.x, state.pos.y + 1.45, state.pos.z);
+      gliderMesh.rotation.order = 'YXZ';
+      gliderMesh.rotation.y = state.yaw;
+      gliderMesh.rotation.x = -0.1;
+      gliderMesh.rotation.z = THREE.MathUtils.lerp(gliderMesh.rotation.z, -inputRight * 0.28, Math.min(1, dt * 6));
+    }
+
+    // Loyal Hunting Dog Companion AI (follows you, sniffs out Chests & Trophy Game, wags tail!)
+    if (huntingDog.active) {
+      let targetX = state.pos.x + Math.cos(state.yaw) * 2.2 + Math.sin(state.yaw) * 1.4;
+      let targetZ = state.pos.z - Math.sin(state.yaw) * 2.2 + Math.cos(state.yaw) * 1.4;
+      let pointingInteresting = false;
+      // Sniff for nearby Treasure Chest within 36m!
+      for (const c of chestsMap.values()) {
+        if (c.data.alive && Math.hypot(state.pos.x - c.data.x, state.pos.z - c.data.z) <= 36) {
+          targetX = c.data.x; targetZ = c.data.z; pointingInteresting = true; break;
+        }
+      }
+      const dxD = targetX - huntingDog.pos.x;
+      const dzD = targetZ - huntingDog.pos.z;
+      const dDog = Math.hypot(dxD, dzD);
+      if (dDog > 42) {
+        huntingDog.pos.set(state.pos.x - Math.sin(state.yaw) * 2.5, state.pos.y, state.pos.z - Math.cos(state.yaw) * 2.5);
+      } else if (dDog > (pointingInteresting ? 2.2 : 1.8)) {
+        const dSpd = dDog > 8 ? 11.5 : 6.4;
+        huntingDog.yaw = Math.atan2(dxD, dzD);
+        const nx = huntingDog.pos.x + (dxD / dDog) * dSpd * dt;
+        const nz = huntingDog.pos.z + (dzD / dDog) * dSpd * dt;
+        if (!T.isWater(nx, nz, 0.2)) { huntingDog.pos.x = nx; huntingDog.pos.z = nz; }
+        huntingDog.speed = dSpd;
+      } else {
+        huntingDog.speed = 0;
+        if (pointingInteresting) {
+          huntingDog.barkTimer -= dt;
+          if (huntingDog.barkTimer <= 0) {
+            huntingDog.barkTimer = 4.2;
+            sound.playDogBark();
+            addRadarPing(targetX, targetZ, '#fde047');
+          }
+        }
+      }
+      huntingDog.pos.y = T.getHeight(huntingDog.pos.x, huntingDog.pos.z);
+      huntingDog.mesh.position.copy(huntingDog.pos);
+      huntingDog.mesh.rotation.y = huntingDog.yaw;
+      huntingDog.animPhase += dt * (huntingDog.speed > 0.5 ? 14 : 6);
+      const legSw = huntingDog.speed > 0.5 ? Math.sin(huntingDog.animPhase) * 0.65 : 0;
+      huntingDog.legs[0].rotation.x = legSw; huntingDog.legs[1].rotation.x = -legSw;
+      huntingDog.legs[2].rotation.x = -legSw; huntingDog.legs[3].rotation.x = legSw;
+      if (huntingDog.tail) huntingDog.tail.rotation.z = Math.sin(elapsed * (pointingInteresting ? 18 : 10)) * 0.45;
+    }
+
+    // Treasure Chest floating golden shimmer
+    for (const c of chestsMap.values()) {
+      if (c.data.alive && c.mesh.userData.shimmer) {
+        c.mesh.userData.shimmer.rotation.y += dt * 2.5;
+        c.mesh.userData.shimmer.position.y = 1.15 + Math.sin(elapsed * 3.5) * 0.14;
+      }
+    }
+
+    // Flying Clay Pigeon Skeet Discs
+    for (let i = clayDiscs.length - 1; i >= 0; i--) {
+      const cd = clayDiscs[i];
+      cd.life -= dt;
+      cd.vel.y -= 9.8 * dt;
+      cd.mesh.position.addScaledVector(cd.vel, dt);
+      cd.mesh.rotation.y += dt * 16;
+      cd.mesh.rotation.z = 0.28;
+      if (cd.life <= 0 || cd.mesh.position.y <= T.getHeight(cd.mesh.position.x, cd.mesh.position.z)) {
+        scene.remove(cd.mesh);
+        clayDiscs.splice(i, 1);
+      }
+    }
+
     if (!state.inBoat) {
       pondBoat.mesh.position.set(pondBoat.x, T.WATER_LEVEL + 0.04 + Math.sin(elapsed * 2.2) * 0.04, pondBoat.z);
     }
@@ -5702,23 +6130,32 @@ function animate() {
       }
     }
 
-    // Universal Context Interact Prompt (ATV / Boat / Zipline / Campfire / Supply Drop)
+    // Universal Context Interact Prompt (Glider / ATV / Boat / Zipline / Chest / Skeet / Campfire / Supply Drop)
     let interactText = '';
-    if (state.zipline) interactText = '⚡ Press [E] to Drop Off Zipline';
+    if (state.gliding) interactText = '🪂 HANG GLIDING • Steer with Mouse • [Space] Fold Glider';
+    else if (state.zipline) interactText = '⚡ Press [E] to Drop Off Zipline';
     else if (state.inBoat) interactText = '🚣 [WASD] Paddle Rowboat • Equip [6] Rod to Fish • [E] Exit to Dock';
     else if (state.drivingAtvId) interactText = `🏍 ${Math.round(Math.abs(state.atvSpeed) * 2.2)} MPH • [WASD] Drive • Hit Yellow Ramps for Stunts! • [E] Dismount`;
     else {
       const nearAtv = findNearbyAtv(5.4);
       const nearBoat = Math.hypot(state.pos.x - pondBoat.x, state.pos.z - pondBoat.z) <= 5.5;
       const nearZip = findNearbyZipline();
+      let nearChest = null;
+      for (const c of chestsMap.values()) { if (c.data.alive && Math.hypot(state.pos.x - c.data.x, state.pos.z - c.data.z) <= 5.2) { nearChest = c; break; } }
+      const nearSkeet = Math.hypot(state.pos.x - SKEET_MACHINE.x, state.pos.z - SKEET_MACHINE.z) <= 5.0;
       const nearCrate = !!(supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2);
       const cf = worldObjects.campfire;
       const nearFire = Math.hypot(state.pos.x - cf.x, state.pos.z - cf.z) <= 4.8 || Math.hypot(state.pos.x - cabinInfo.x, state.pos.z - cabinInfo.z) <= 5.2;
       if (nearAtv) interactText = `🏍 Press [E] to Drive ${nearAtv.data.name}`;
       else if (nearBoat) interactText = '🚣 Press [E] to Paddle Emerald Pond Rowboat!';
       else if (nearZip) interactText = `⚡ Press [E] to Ride ${nearZip.name}`;
+      else if (nearChest) interactText = '💰 Press [E] to Open Golden Treasure Chest! (+200 pts, +100 Wood)';
+      else if (nearSkeet) interactText = '🟠 Press [E] to Launch 3 Flying Clay Skeets! (Grab [2] Shotgun!)';
       else if (nearCrate) interactText = '📦 Press [E] to Loot Supply Drop! (+300 pts, +150 Wood, Traps & Medkits)';
       else if (nearFire) interactText = '🔥 Press [E] to Roast Campfire Snack (+35 HP & Full Stamina)';
+      else if (!state.onGround && state.pos.y > getWalkableSurfaceHeight(state.pos.x, state.pos.z, state.pos.y) + 2.0) {
+        interactText = '🪂 Press [Space] to Deploy Hang Glider!';
+      }
     }
     if (interactText) {
       cratePromptEl.textContent = interactText;
@@ -5760,7 +6197,7 @@ function animate() {
       camera.rotation.order = 'YXZ';
       camera.rotation.y = effectiveYaw; camera.rotation.x = effectivePitch; camera.rotation.z = 0;
 
-      fpWeaponHolder.visible = !showScope && !state.zipline;
+      fpWeaponHolder.visible = !showScope && !state.zipline && !state.gliding;
       if (localAvatar) localAvatar.visible = false;
       const hipPos = state.weapon === 'bow' || state.weapon === 'fishing_rod' ? tmpVec.set(0.24, -0.14, -0.44) : tmpVec.set(0.24, -0.22, -0.44);
       const adsPos = state.weapon === 'bow' ? tmpDir.set(0.11, -0.07, -0.36) : tmpDir.set(0.0, -0.072, -0.28);

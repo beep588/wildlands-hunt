@@ -192,6 +192,7 @@ const buildings = new Map();
 const vehicles = new Map(); // Driveable Off-Road ATVs!
 const barrels = new Map();  // Explosive Red Fuel Barrels!
 const traps = new Map();    // Deployable Steel Hunting Traps!
+const chests = new Map();   // Hidden Wilderness Treasure Chests!
 const fishingSessions = new Map(); // socketId -> { bobberX, bobberZ, state: 'waiting'|'bite', biteAt, expireAt }
 let nextAnimalId = 1;
 let nextOutlawId = 1;
@@ -426,15 +427,39 @@ function initWildlife() {
       alive: true, respawnAt: 0
     });
   });
+
+  // Spawn 6 Hidden Golden Wilderness Treasure Chests!
+  const chestSpots = [
+    { id: 'ch1', x: -12, z: -24 },   // Pine hollow north of camp
+    { id: 'ch2', x: 56, z: -44 },    // Far Emerald Pond shore
+    { id: 'ch3', x: -84, z: -76 },   // Behind Timber Creek Cabin
+    { id: 'ch4', x: 102, z: 86 },    // Eagle Peak cliff nook
+    { id: 'ch5', x: -92, z: 72 },    // Inside Whispering Stone Ruins
+    { id: 'ch6', x: -30, z: -90 }    // Under Pine Canopy Treehouse
+  ];
+  chestSpots.forEach(c => {
+    chests.set(c.id, {
+      id: c.id, x: c.x, y: terrain.getHeight(c.x, c.z), z: c.z,
+      alive: true, respawnAt: 0
+    });
+  });
 }
 
 function stepFunWorld(dt, now) {
-  // 1. Respawn exploded fuel barrels after 25s
+  // 1. Respawn exploded fuel barrels after 25s & treasure chests after 45s
   for (const b of barrels.values()) {
     if (!b.alive && now >= b.respawnAt) {
       b.alive = true;
       b.respawnAt = 0;
       io.emit('barrelRespawned', b);
+    }
+  }
+  for (const c of chests.values()) {
+    if (!c.alive && now >= c.respawnAt) {
+      const pos = getRandomSpawnPoint(20, terrain.PLAYABLE_RADIUS - 20);
+      c.x = +pos.x.toFixed(2); c.y = +pos.y.toFixed(2); c.z = +pos.z.toFixed(2);
+      c.alive = true; c.respawnAt = 0;
+      io.emit('chestRespawned', c);
     }
   }
 
@@ -1191,6 +1216,7 @@ io.on('connection', (socket) => {
       vehicles: Array.from(vehicles.values()),
       barrels: Array.from(barrels.values()),
       traps: Array.from(traps.values()),
+      chests: Array.from(chests.values()),
       supplyDrop: activeCrate,
       weather,
       leaderboard: getLeaderboard(),
@@ -1812,6 +1838,39 @@ io.on('connection', (socket) => {
     player.lastRoastAt = now;
     player.hp = Math.min(100, player.hp + 35);
     socket.emit('campfireRoasted', { hp: player.hp });
+  });
+
+  socket.on('lootChest', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data || !data.id) return;
+    const c = chests.get(data.id);
+    if (!c || !c.alive) return;
+    if (Math.hypot(player.x - c.x, player.z - c.z) > 6.0) return;
+    c.alive = false;
+    c.respawnAt = Date.now() + 45000;
+    player.score += 200;
+    player.wood = Math.min(2000, (player.wood || 0) + 100);
+    player.medkits = Math.min(3, (player.medkits || 0) + 1);
+    player.traps = Math.min(3, (player.traps || 0) + 1);
+    persistPlayerProgress(player);
+    io.emit('chestLooted', { id: c.id, looterId: player.id, looterName: player.name, x: c.x, y: c.y, z: c.z });
+    socket.emit('woodUpdate', { wood: player.wood });
+    socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, traps: player.traps, silent: true });
+    io.emit('leaderboard', getLeaderboard());
+  });
+
+  socket.on('skeetHit', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+    const now = Date.now();
+    if (now - (player.lastTargetAt || 0) < 160) return;
+    player.lastTargetAt = now;
+    const sweep = !!data.sweep;
+    const pts = sweep ? 215 : 65;
+    player.score += pts;
+    persistPlayerProgress(player);
+    socket.emit('skeetConfirmed', { points: pts, sweep });
+    io.emit('leaderboard', getLeaderboard());
   });
 
   socket.on('chatMessage', (data) => {
