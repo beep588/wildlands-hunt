@@ -2605,7 +2605,7 @@ let localAvatar = null;
 // Game State & Weapon Configs
 // ============================================================================
 const WEAPONS = {
-  rifle: { name: 'MODEL 70 BOLT RIFLE', maxAmmo: 5, reloadTime: 1.85, cooldown: 0.65, pipClass: '', scopeFov: 21, zoomLabel: 'ZOOM 3.5x • HOLD RMB' },
+  rifle: { name: 'MODEL 70 BOLT RIFLE', maxAmmo: 5, reloadTime: 1.85, cooldown: 0.65, pipClass: '', scopeFov: 21, zoomLabel: 'ZOOM 3.5x • HOLD L-SHIFT' },
   shotgun: { name: 'COACH DOUBLE-BARREL', maxAmmo: 2, reloadTime: 1.45, cooldown: 0.38, pipClass: 'shell', scopeFov: 56 },
   bow: { name: 'SILENT HUNTING BOW', maxAmmo: 99, reloadTime: 0.5, cooldown: 0.45, pipClass: 'arrow', scopeFov: 50 },
   sniper: { name: 'HEAVY .50 CAL SNIPER', maxAmmo: 3, reloadTime: 2.35, cooldown: 1.05, pipClass: 'sniper', scopeFov: 12, zoomLabel: 'ZOOM 6.0x • .50 CAL' },
@@ -4340,7 +4340,7 @@ chatForm.addEventListener('submit', (e) => {
 });
 
 function openChatInput() {
-  state.isTypingChat = true; state.aiming = false; state.bowDrawing = false;
+  state.isTypingChat = true; state.aiming = false; state.rmbAiming = false; state.bowDrawing = false;
   Object.keys(keys).forEach(k => (keys[k] = false));
   toggleChatPanel(true);
   if (document.pointerLockElement) document.exitPointerLock();
@@ -4411,7 +4411,7 @@ window.addEventListener('mousedown', (e) => {
   } else if (e.button === 2) {
     if (state.weapon === 'fishing_rod') cancelFishing();
     else if (state.weapon === 'hammer') tryDemolishBuilding();
-    else state.aiming = true;
+    else { state.rmbAiming = true; state.aiming = true; }
   }
 });
 
@@ -4425,7 +4425,7 @@ window.addEventListener('mouseup', (e) => {
       const pwr = state.bowCharge; state.bowDrawing = false; state.bowCharge = 0; bowChargeWrap.classList.add('hidden');
       fireWeapon(pwr);
     }
-  } else if (e.button === 2) state.aiming = false;
+  } else if (e.button === 2) { state.rmbAiming = false; state.aiming = !!keys['ShiftLeft']; }
 });
 
 window.addEventListener('wheel', (e) => {
@@ -4473,9 +4473,13 @@ window.addEventListener('keydown', (e) => {
     }
   }
   else if (e.code === 'KeyC') state.crouching = !state.crouching;
+  else if (e.code === 'ShiftLeft' && state.weapon !== 'fishing_rod' && state.weapon !== 'hammer') state.aiming = true;
   else if (e.code === 'Space' && state.onGround) { state.vel.y = 8.4; state.onGround = false; state.crouching = false; }
 });
-window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+  if (e.code === 'ShiftLeft') state.aiming = !!state.rmbAiming;
+});
 window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
 
 // ============================================================================
@@ -5137,9 +5141,12 @@ function animate() {
       if (keys['KeyA']) inputRight -= 1;
     }
 
+    const canAimNow = !state.isTypingChat && state.weapon !== 'fishing_rod' && state.weapon !== 'hammer' && !state.drivingAtvId && !state.zipline;
+    state.aiming = canAimNow && (!!keys['ShiftLeft'] || !!state.rmbAiming);
+
     const wantsMove = inputForward !== 0 || inputRight !== 0;
     const inShallowWater = T.getHeight(state.pos.x, state.pos.z) < T.WATER_LEVEL + 0.18 && state.pos.y < T.WATER_LEVEL + 0.35;
-    const wantsSprint = !!(keys['ShiftLeft'] || keys['ShiftRight']) && wantsMove && !state.aiming && !state.bowDrawing && !state.crouching && state.stamina > 2 && !inShallowWater;
+    const wantsSprint = !!(keys['ControlLeft'] || keys['ShiftRight']) && wantsMove && !state.aiming && !state.bowDrawing && !state.crouching && state.stamina > 2 && !inShallowWater;
 
     if (wantsSprint) state.stamina = Math.max(0, state.stamina - 24 * dt);
     else state.stamina = Math.min(100, state.stamina + (wantsMove ? 11 : 22) * dt);
