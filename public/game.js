@@ -878,16 +878,270 @@ const BUILD_CATALOG = [
   { type: 'stairs', label: 'Stairs', cost: 10, gridSnap: true },
   { type: 'cabin_hut', label: 'Little Cabin', cost: 40, gridSnap: false },
   { type: 'hunting_lodge', label: 'Grand Lodge', cost: 75, gridSnap: false },
+  { type: 'treehouse', label: 'Treehouse', cost: 55, gridSnap: false },
+  { type: 'hunting_tower', label: 'Hunt Tower', cost: 50, gridSnap: false },
   { type: 'campfire', label: 'Campfire', cost: 12, gridSnap: false },
   { type: 'lantern', label: 'Lantern', cost: 6, gridSnap: false }
 ];
 
+// Shared realistic round-log Hunting Tower & Canopy Treehouse builders
+// Used for both open-world landmarks AND player-buildable Hammer prefabs!
+function populateHuntingTower(g, deckH, add, mats, isGhost = false) {
+  const { logMat, plankMat, roofMat, glowMat } = mats;
+  // 4 sturdy round timber pillars anchored deep below y=0 for hillsides
+  const postH = deckH + 5.8;
+  const postY = (deckH + 3.2 - 2.6) / 2;
+  [[-1.95, -1.95], [1.95, -1.95], [-1.95, 1.95], [1.95, 1.95]].forEach(([ox, oz]) => {
+    const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.21, postH, 10), logMat));
+    post.position.set(ox, postY, oz);
+  });
+
+  // Diagonal X-bracing logs on the 3 non-ramp sides below the deck
+  const braceLen = Math.hypot(3.9, deckH * 0.85);
+  const braceAng = Math.atan2(deckH * 0.85, 3.9);
+  [
+    { x: 0, z: -1.95, ry: 0 },
+    { x: 0, z: 1.95, ry: 0 },
+    { x: -1.95, z: 0, ry: Math.PI / 2 }
+  ].forEach(({ x, z, ry }) => {
+    [-1, 1].forEach(dir => {
+      const br = add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, braceLen, 7), logMat));
+      br.position.set(x, deckH * 0.46, z);
+      br.rotation.y = ry;
+      br.rotation.z = dir * (Math.PI / 2 - braceAng);
+    });
+  });
+
+  // Elevated timber deck + under-joist log beams
+  const deck = add(new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.28, 4.6), plankMat));
+  deck.position.y = deckH;
+  [-1.95, 0, 1.95].forEach(jz => {
+    const beam = add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 4.7, 8), logMat));
+    beam.rotation.z = Math.PI / 2;
+    beam.position.set(0, deckH - 0.2, jz);
+  });
+
+  // Waist-high round-log sniper shooting rails (open on +X center for ramp!)
+  const addRailBar = (x, y, z, len, alongZ) => {
+    const bar = add(new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, len, 8), logMat));
+    bar.position.set(x, y, z);
+    if (alongZ) bar.rotation.x = Math.PI / 2;
+    else bar.rotation.z = Math.PI / 2;
+  };
+  [deckH + 0.52, deckH + 1.02].forEach(ry => {
+    addRailBar(0, ry, 2.12, 4.2, false);
+    addRailBar(0, ry, -2.12, 4.2, false);
+    addRailBar(-2.12, ry, 0, 4.2, true);
+    // Partial +X rails framing the ramp entrance
+    addRailBar(2.12, ry, -1.62, 1.0, true);
+    addRailBar(2.12, ry, 1.62, 1.0, true);
+  });
+  // Mid-rail balusters
+  [[-2.12, -0.95], [-2.12, 0.95], [-0.95, -2.12], [0.95, -2.12], [-0.95, 2.12], [0.95, 2.12], [2.12, -1.12], [2.12, 1.12]].forEach(([bx, bz]) => {
+    const bal = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 1.04, 7), logMat));
+    bal.position.set(bx, deckH + 0.54, bz);
+  });
+
+  // Walkable sloped timber ramp on +X side (lx: 2.2 -> 9.6, y: deckH -> -0.6)
+  const rampRise = deckH + 0.6;
+  const rampRun = 7.4;
+  const rampLen = Math.hypot(rampRun, rampRise);
+  const rampAng = Math.atan2(rampRise, rampRun);
+  const rampCenterX = 2.2 + rampRun / 2;
+  const rampCenterY = (deckH - 0.6) / 2;
+  const ramp = add(new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.22, 1.95), plankMat));
+  ramp.position.set(rampCenterX, rampCenterY, 0);
+  ramp.rotation.z = -rampAng;
+
+  // Ramp tread cleats & twin round-log handrails
+  for (let i = 1; i < 12; i++) {
+    const t = i / 12;
+    const tx = 2.2 + t * rampRun;
+    const ty = deckH - t * rampRise + 0.13;
+    const cleat = add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.88, 6), logMat));
+    cleat.rotation.x = Math.PI / 2;
+    cleat.position.set(tx, ty, 0);
+  }
+  [-0.95, 0.95].forEach(rz => {
+    const hRail = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, rampLen, 7), logMat));
+    hRail.position.set(rampCenterX, rampCenterY + 0.88, rz);
+    hRail.rotation.z = Math.PI / 2 - rampAng;
+    for (let p = 0; p < 3; p++) {
+      const t = 0.2 + p * 0.34;
+      const px = 2.2 + t * rampRun;
+      const py = deckH - t * rampRise;
+      const st = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.05, 6), logMat));
+      st.position.set(px, py + 0.45, rz);
+    }
+  });
+  // Ramp underside support legs
+  [4.8, 7.4].forEach(sx => {
+    const t = (sx - 2.2) / rampRun;
+    const sy = deckH - t * rampRise;
+    [-0.82, 0.82].forEach(sz => {
+      const legH = Math.max(1.2, sy + 1.8);
+      const leg = add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, legH, 7), logMat));
+      leg.position.set(sx, sy - legH / 2, sz);
+    });
+  });
+
+  // Pitched shingle roof + glowing hunting lantern
+  const roof = add(new THREE.Mesh(new THREE.ConeGeometry(3.85, 2.15, 4), roofMat));
+  roof.position.y = deckH + 4.05;
+  roof.rotation.y = Math.PI / 4;
+  const lant = add(new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), glowMat));
+  lant.position.set(1.78, deckH + 2.55, 1.78);
+  if (!isGhost) {
+    const pt = new THREE.PointLight(0xffcb5c, 2.3, 20, 1.7);
+    pt.position.set(1.78, deckH + 2.45, 1.78);
+    g.add(pt);
+  }
+}
+
+function populateTreehouse(g, deckH, add, mats, isGhost = false) {
+  const { logMat, plankMat, roofMat, glowMat, foliageMat } = mats;
+  // 1. Massive ancient redwood trunk rising from -2.8m underground through deck & into canopy
+  const trunkH = deckH + 10.6;
+  const trunk = add(new THREE.Mesh(new THREE.CylinderGeometry(0.82, 1.38, trunkH, 14), logMat));
+  trunk.position.y = (trunkH / 2) - 2.8;
+  // Organic flared tree roots around base
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.25;
+    const root = add(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 2.6, 8), logMat));
+    root.position.set(Math.cos(a) * 1.15, 0.2, Math.sin(a) * 1.15);
+    root.rotation.z = -Math.cos(a) * 0.55;
+    root.rotation.x = Math.sin(a) * 0.55;
+  }
+
+  // 2. Wide octagonal timber treehouse platform encircling the giant trunk
+  const deck = add(new THREE.Mesh(new THREE.CylinderGeometry(3.85, 3.72, 0.3, 8), plankMat));
+  deck.position.y = deckH;
+  deck.rotation.y = Math.PI / 8;
+
+  // Heavy angled timber knee-braces anchoring deck to trunk
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const brace = add(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 3.2, 8), logMat));
+    brace.position.set(Math.cos(a) * 2.0, deckH - 1.1, Math.sin(a) * 2.0);
+    brace.rotation.z = Math.cos(a) * 0.72;
+    brace.rotation.x = -Math.sin(a) * 0.72;
+  }
+
+  // 3. Perimeter canopy posts, railings, and cozy half-walled lookout shelter on back sides
+  const postRadius = 3.42;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const px = Math.cos(a) * postRadius;
+    const pz = Math.sin(a) * postRadius;
+    const p = add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.2, 8), logMat));
+    p.position.set(px, deckH + 1.6, pz);
+
+    // Connect each post to the next with wooden safety rails (skip +X ramp opening when i === 7!)
+    if (i !== 7) {
+      const na = ((i + 1) / 8) * Math.PI * 2 + Math.PI / 8;
+      const nx = Math.cos(na) * postRadius;
+      const nz = Math.sin(na) * postRadius;
+      const mx = (px + nx) / 2, mz = (pz + nz) / 2;
+      const segLen = Math.hypot(nx - px, nz - pz);
+      const segAng = Math.atan2(nx - px, nz - pz);
+
+      [deckH + 0.52, deckH + 1.02].forEach(ry => {
+        const rail = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, segLen, 7), logMat));
+        rail.position.set(mx, ry, mz);
+        rail.rotation.y = segAng;
+        rail.rotation.x = Math.PI / 2;
+      });
+      // Cozy log back-shelter lower paneling on rear 3 facets (i = 2, 3, 4)
+      if (i >= 2 && i <= 4) {
+        const panel = add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.02, segLen * 0.96), plankMat));
+        panel.position.set(mx, deckH + 0.55, mz);
+        panel.rotation.y = segAng;
+        // Upper window lintel beam
+        const lintel = add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, segLen, 7), logMat));
+        lintel.position.set(mx, deckH + 2.75, mz);
+        lintel.rotation.y = segAng;
+        lintel.rotation.x = Math.PI / 2;
+      }
+    }
+  }
+  // Rustic lookout bench inside treehouse
+  const bench = add(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 2.2), plankMat));
+  bench.position.set(-2.45, deckH + 0.36, 0);
+
+  // 4. Shingled octagonal canopy roof + towering lush pine boughs overhead!
+  const roof = add(new THREE.Mesh(new THREE.ConeGeometry(4.45, 2.15, 8), roofMat));
+  roof.position.y = deckH + 4.15;
+  roof.rotation.y = Math.PI / 8;
+
+  const boughTiers = [
+    { r: 5.4, h: 3.6, y: deckH + 6.1 },
+    { r: 4.1, h: 3.4, y: deckH + 8.0 },
+    { r: 2.5, h: 2.9, y: deckH + 9.7 }
+  ];
+  boughTiers.forEach((bt, idx) => {
+    const bough = add(new THREE.Mesh(new THREE.ConeGeometry(bt.r, bt.h, 14), foliageMat));
+    bough.position.y = bt.y;
+    bough.rotation.y = idx * 0.7;
+  });
+
+  // 5. Walkable Wooden Ramp on +X side (lx: 3.35 -> 11.35, y: deckH -> -0.6)
+  const rampRise = deckH + 0.6;
+  const rampRun = 8.0;
+  const rampLen = Math.hypot(rampRun, rampRise);
+  const rampAng = Math.atan2(rampRise, rampRun);
+  const rampCenterX = 3.35 + rampRun / 2;
+  const rampCenterY = (deckH - 0.6) / 2;
+  const ramp = add(new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.22, 2.0), plankMat));
+  ramp.position.set(rampCenterX, rampCenterY, 0);
+  ramp.rotation.z = -rampAng;
+
+  for (let i = 1; i < 13; i++) {
+    const t = i / 13;
+    const tx = 3.35 + t * rampRun;
+    const ty = deckH - t * rampRise + 0.13;
+    const cleat = add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.92, 6), logMat));
+    cleat.rotation.x = Math.PI / 2;
+    cleat.position.set(tx, ty, 0);
+  }
+  [-0.96, 0.96].forEach(rz => {
+    const hRail = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, rampLen, 7), logMat));
+    hRail.position.set(rampCenterX, rampCenterY + 0.88, rz);
+    hRail.rotation.z = Math.PI / 2 - rampAng;
+    for (let p = 0; p < 3; p++) {
+      const t = 0.2 + p * 0.34;
+      const px = 3.35 + t * rampRun;
+      const py = deckH - t * rampRise;
+      const st = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.05, 6), logMat));
+      st.position.set(px, py + 0.45, rz);
+    }
+  });
+  [6.0, 8.8].forEach(sx => {
+    const t = (sx - 3.35) / rampRun;
+    const sy = deckH - t * rampRise;
+    [-0.84, 0.84].forEach(sz => {
+      const legH = Math.max(1.2, sy + 1.8);
+      const leg = add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, legH, 7), logMat));
+      leg.position.set(sx, sy - legH / 2, sz);
+    });
+  });
+
+  // Warm hanging entrance lantern
+  const lant = add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), glowMat));
+  lant.position.set(3.15, deckH + 2.45, 1.15);
+  if (!isGhost) {
+    const pt = new THREE.PointLight(0xffcf56, 2.7, 24, 1.65);
+    pt.position.set(3.15, deckH + 2.35, 1.15);
+    g.add(pt);
+  }
+}
+
 function buildStructureMesh(type, isGhost = false, buildId = null) {
   const g = new THREE.Group();
-  const logMat = new THREE.MeshStandardMaterial({ color: 0x6f4829, roughness: 0.9, flatShading: true });
-  const plankMat = new THREE.MeshStandardMaterial({ color: 0x94673f, roughness: 0.86, flatShading: true });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x334b3c, roughness: 0.85, flatShading: true });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.94, flatShading: true });
+  const logMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x7c5636, roughness: 0.92 });
+  const plankMat = new THREE.MeshStandardMaterial({ color: 0x94673f, roughness: 0.86 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x334b3c, roughness: 0.85 });
+  const stoneMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x7b8187, roughness: 0.94 });
+  const foliageMat = new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x2e5932, roughness: 0.9 });
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
   const flameMat = new THREE.MeshBasicMaterial({ color: 0xff8c00 });
 
@@ -1012,6 +1266,10 @@ function buildStructureMesh(type, isGhost = false, buildId = null) {
       const lamp = new THREE.PointLight(0xffb84d, 3.4, 24); lamp.position.set(0, 3.1, 0.4); g.add(lamp);
       const porchLight = new THREE.PointLight(0xffcf56, 2.0, 16); porchLight.position.set(0, 3.1, 4.8); g.add(porchLight);
     }
+  } else if (type === 'treehouse') {
+    populateTreehouse(g, 4.8, add, { logMat, plankMat, roofMat, glowMat, foliageMat }, isGhost);
+  } else if (type === 'hunting_tower') {
+    populateHuntingTower(g, 5.1, add, { logMat, plankMat, roofMat, glowMat }, isGhost);
   }
 
   if (isGhost) {
@@ -1707,36 +1965,47 @@ let peakFlagMesh = null;
 const ruinFireflies = [];
 
 const towerInfo = worldObjects.tower;
+const huntingTowersList = worldObjects.huntingTowers || [towerInfo];
+const treehousesList = worldObjects.treehouses || [];
 const dockInfo = worldObjects.dock;
 const cabinInfo = worldObjects.cabin;
 const peakInfo = worldObjects.peak;
 const ruinsInfo = worldObjects.ruins;
-const TOWER_DECK_H = 4.6;
+const TOWER_DECK_H = 5.1;
 
 {
-  const logMat = new THREE.MeshStandardMaterial({ color: 0x6b472a, roughness: 0.92, flatShading: true });
-  const plankMat = new THREE.MeshStandardMaterial({ color: 0x875c38, roughness: 0.88, flatShading: true });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x3b493f, roughness: 0.85, flatShading: true });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x676b6a, roughness: 0.95, flatShading: true });
+  const logMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x7b5333, roughness: 0.92 });
+  const darkLogMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x5c3c24, roughness: 0.94 });
+  const plankMat = new THREE.MeshStandardMaterial({ color: 0x8f623c, roughness: 0.86 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x35463b, roughness: 0.86 });
+  const stoneMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x757b79, roughness: 0.94 });
+  const foliageMat = new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x2d5832, roughness: 0.9 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
 
-  // 1. Hunter's Camp Watchtower & Campfire
-  const towerGroup = new THREE.Group();
-  towerGroup.position.set(towerInfo.x, towerInfo.y, towerInfo.z);
-  [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]].forEach(([ox, oz]) => {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 7.6, 6), logMat);
-    post.position.set(ox, 3.6, oz); post.castShadow = true; towerGroup.add(post);
+  const landmarkAdd = (parent) => (mesh) => {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+
+  // 1A. All 5 Climbable Hunting Towers across the Wildlands!
+  huntingTowersList.forEach(tw => {
+    const tg = new THREE.Group();
+    tg.position.set(tw.x, tw.y, tw.z);
+    tg.rotation.y = tw.rotY || 0;
+    populateHuntingTower(tg, tw.deckH || TOWER_DECK_H, landmarkAdd(tg), { logMat, plankMat, roofMat, glowMat }, false);
+    scene.add(tg);
   });
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.28, 4.4), plankMat);
-  deck.position.y = TOWER_DECK_H; deck.castShadow = true; deck.receiveShadow = true; towerGroup.add(deck);
-  [[0, TOWER_DECK_H + 0.95, 2.1, 4.2, 0.14, 0.14], [0, TOWER_DECK_H + 0.95, -2.1, 4.2, 0.14, 0.14], [-2.1, TOWER_DECK_H + 0.95, 0, 0.14, 0.14, 4.2]].forEach(([rx, ry, rz, sx, sy, sz]) => {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), plankMat); rail.position.set(rx, ry, rz); towerGroup.add(rail);
+
+  // 1B. All 4 Walkable Canopy Treehouses nestled in giant forest redwoods!
+  treehousesList.forEach(th => {
+    const thg = new THREE.Group();
+    thg.position.set(th.x, th.y, th.z);
+    thg.rotation.y = th.rotY || 0;
+    populateTreehouse(thg, th.deckH || 5.0, landmarkAdd(thg), { logMat, plankMat, roofMat, glowMat, foliageMat }, false);
+    scene.add(thg);
   });
-  const rampLen = Math.hypot(7.0, TOWER_DECK_H);
-  const ramp = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.22, 1.8), plankMat);
-  ramp.position.set(5.7, TOWER_DECK_H / 2, 0); ramp.rotation.z = -Math.atan2(TOWER_DECK_H, 7.0); ramp.castShadow = true; ramp.receiveShadow = true; towerGroup.add(ramp);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.6, 2.2, 4), roofMat);
-  roof.position.y = 8.45; roof.rotation.y = Math.PI / 4; roof.castShadow = true; towerGroup.add(roof);
-  scene.add(towerGroup);
 
   const cf = worldObjects.campfire;
   const campGroup = new THREE.Group(); campGroup.position.set(cf.x, cf.y, cf.z);
@@ -1793,27 +2062,192 @@ const TOWER_DECK_H = 4.6;
   dockGroup.add(boat);
   scene.add(dockGroup);
 
-  // 3. Timber Creek Log Cabin (-78, -68)
+  // 3. Walk-In Furnished Timber Creek Log Cabin (-78, -68) — Full Round-Log Interior!
   const cabinGroup = new THREE.Group();
   cabinGroup.position.set(cabinInfo.x, cabinInfo.y, cabinInfo.z);
-  cabinGroup.rotation.y = 0.55;
-  const walls = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.6, 5.8), logMat);
-  walls.position.y = 1.8; walls.castShadow = true; walls.receiveShadow = true; cabinGroup.add(walls);
-  const cabinRoof = new THREE.Mesh(new THREE.ConeGeometry(5.9, 2.8, 4), roofMat);
-  cabinRoof.position.y = 4.95; cabinRoof.rotation.y = Math.PI / 4; cabinRoof.castShadow = true; cabinGroup.add(cabinRoof);
-  const porch = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.35, 2.2), plankMat);
-  porch.position.set(0, 0.2, 3.9); porch.receiveShadow = true; cabinGroup.add(porch);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.3, 0.15), plankMat);
-  door.position.set(0, 1.35, 2.95); cabinGroup.add(door);
-  const winMat = new THREE.MeshBasicMaterial({ color: 0xffc864 });
-  [-2.1, 2.1].forEach(wx => {
-    const win = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.1, 0.14), winMat);
-    win.position.set(wx, 2.1, 2.95); cabinGroup.add(win);
+  cabinGroup.rotation.y = cabinInfo.rotY ?? 0.55;
+  const addCab = landmarkAdd(cabinGroup);
+
+  // Raised timber floor + covered front porch + stone foundation + front entry step
+  const cabFloor = addCab(new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.34, 8.6), plankMat));
+  cabFloor.position.set(0, 0.17, 1.15);
+  const cabBase = addCab(new THREE.Mesh(new THREE.BoxGeometry(7.8, 1.4, 8.4), stoneMat));
+  cabBase.position.set(0, -0.7, 1.15);
+  const entryStep = addCab(new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.2, 0.9), plankMat));
+  entryStep.position.set(0, 0.1, 5.85);
+
+  // Helper to build authentic stacked horizontal round log wall segments (zero blocky walls!)
+  const addLogSegment = (x, z, len, yStart, yEnd, alongZ = false) => {
+    const step = 0.36;
+    for (let ly = yStart; ly <= yEnd + 0.01; ly += step) {
+      const log = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, len, 10), logMat));
+      log.position.set(x, ly, z);
+      if (alongZ) log.rotation.x = Math.PI / 2;
+      else log.rotation.z = Math.PI / 2;
+    }
+  };
+
+  // Back wall (Z = -3.0, solid stacked round logs)
+  addLogSegment(0, -3.0, 8.2, 0.52, 3.4, false);
+
+  // Left (X = -3.8) & Right (X = +3.8) walls with open shooting/viewing windows (Z in [-1.05, +1.05], Y in [1.35, 2.45])
+  [-3.8, 3.8].forEach(wx => {
+    addLogSegment(wx, 0, 6.5, 0.52, 1.24, true); // lower sill logs
+    addLogSegment(wx, 0, 6.5, 2.68, 3.4, true);  // upper header logs
+    addLogSegment(wx, -2.05, 2.25, 1.6, 2.32, true); // rear pier
+    addLogSegment(wx, 2.05, 2.25, 1.6, 2.32, true);  // front pier
+    // Smooth wooden window trim & sill
+    const sill = addCab(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 2.0), darkLogMat));
+    sill.position.set(wx, 1.4, 0);
   });
-  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.95, 3.2, 0.95), stoneMat);
-  chimney.position.set(-2.4, 4.4, -1.6); cabinGroup.add(chimney);
-  const cabinLight = new THREE.PointLight(0xffa94d, 2.5, 20);
-  cabinLight.position.set(0, 2.8, 4.4); cabinGroup.add(cabinLight);
+
+  // Front wall (Z = +3.0) with WIDE open walk-in doorway (X in [-1.25, +1.25]) & two open front windows!
+  addLogSegment(0, 3.0, 8.2, 2.68, 3.4, false); // top header logs over doorway & windows
+  // Front-left section (X in [-3.8, -1.25]) & front-right section (X in [+1.25, +3.8])
+  [-1, 1].forEach(side => {
+    addLogSegment(side * 2.55, 3.0, 2.75, 0.52, 1.24, false); // below front window
+    addLogSegment(side * 3.42, 3.0, 0.95, 1.6, 2.32, false);  // outer corner post logs
+    addLogSegment(side * 1.56, 3.0, 0.65, 1.6, 2.32, false);  // doorway jamb logs
+    const fsill = addCab(new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.1, 0.46), darkLogMat));
+    fsill.position.set(side * 2.45, 1.4, 3.0);
+  });
+  // Doorframe jambs + propped-open rustic wooden cabin door swinging inside!
+  [-1.24, 1.24].forEach(jx => {
+    const jamb = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.35, 8), darkLogMat));
+    jamb.position.set(jx, 1.5, 3.0);
+  });
+  const openDoor = addCab(new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.18, 0.1), plankMat));
+  openDoor.position.set(-1.55, 1.44, 2.32);
+  openDoor.rotation.y = 1.22; // swung welcomingly open inward!
+
+  // Covered front porch round pillars, rustic porch railings & warm porch lantern
+  [-3.7, 3.7].forEach(px => {
+    const pPost = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 3.45, 10), darkLogMat));
+    pPost.position.set(px, 2.02, 5.15);
+  });
+  [-2.55, 2.55].forEach(rx => {
+    const pRail = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.3, 8), logMat));
+    pRail.rotation.z = Math.PI / 2;
+    pRail.position.set(rx, 1.22, 5.15);
+  });
+  const porchLantern = addCab(new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), glowMat));
+  porchLantern.position.set(1.65, 2.75, 4.95);
+  const porchLight = new THREE.PointLight(0xffb454, 2.2, 18);
+  porchLight.position.set(1.65, 2.65, 4.95);
+  cabinGroup.add(porchLight);
+
+  // Pitched A-frame timber shingle roof extending smoothly over cabin & front porch!
+  const roofSlopeAngle = 0.48;
+  [-1, 1].forEach(side => {
+    const panel = addCab(new THREE.Mesh(new THREE.BoxGeometry(4.85, 0.22, 9.6), roofMat));
+    panel.position.set(side * 2.15, 4.48, 1.2);
+    panel.rotation.z = -side * roofSlopeAngle;
+  });
+  const ridgeBeam = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 9.8, 10), darkLogMat));
+  ridgeBeam.rotation.x = Math.PI / 2;
+  ridgeBeam.position.set(0, 5.55, 1.2);
+  // Gable end triangles (front & back) + exposed interior ceiling rafters
+  [-3.0, 3.0].forEach(gz => {
+    for (let gy = 0; gy < 4; gy++) {
+      const gw = 7.4 - gy * 1.75;
+      const glog = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, gw, 8), logMat));
+      glog.rotation.z = Math.PI / 2;
+      glog.position.set(0, 3.76 + gy * 0.36, gz);
+    }
+  });
+  [-1.2, 0.6, 2.4, 4.2].forEach(rz => {
+    const rafter = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 7.6, 8), darkLogMat));
+    rafter.rotation.z = Math.PI / 2;
+    rafter.position.set(0, 3.45, rz);
+  });
+
+  // === Cozy Furnished Interior ===
+  // 1. Stone Fireplace & Chimneystack on back wall with live flickering fire!
+  const hearthBase = addCab(new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.26, 1.05), stoneMat));
+  hearthBase.position.set(0, 0.44, -2.42);
+  const hearthBack = addCab(new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.3, 0.42), stoneMat));
+  hearthBack.position.set(0, 1.55, -2.72);
+  [-0.78, 0.78].forEach(sx => {
+    const sideSt = addCab(new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.65, 0.85), stoneMat));
+    sideSt.position.set(sx, 1.25, -2.48);
+  });
+  const mantle = addCab(new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.22, 0.96), darkLogMat));
+  mantle.position.set(0, 2.15, -2.46);
+  const chimney = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.65, 4.8, 8), stoneMat));
+  chimney.position.set(0, 4.5, -2.55);
+  // Fireplace logs + animated flames + warm healing interior glow!
+  for (let i = 0; i < 3; i++) {
+    const fLog = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.85, 7), darkLogMat));
+    fLog.position.set(0, 0.65, -2.42);
+    fLog.rotation.z = Math.PI / 2 - 0.16;
+    fLog.rotation.y = (i - 1) * 0.42;
+  }
+  [0xff6b00, 0xffaa00, 0xffe066].forEach((col, i) => {
+    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.24 - i * 0.05, 0.72 - i * 0.1, 7), new THREE.MeshBasicMaterial({ color: col }));
+    fl.position.set((i - 1) * 0.1, 0.9, -2.42);
+    cabinGroup.add(fl);
+    campfireFlames.push(fl);
+  });
+  const cabinFireLight = new THREE.PointLight(0xff9b42, 3.6, 22, 1.6);
+  cabinFireLight.position.set(0, 1.5, -1.65);
+  cabinGroup.add(cabinFireLight);
+
+  // Trophy antlers mounted above the fireplace mantle
+  const plaque = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 10), darkLogMat));
+  plaque.rotation.x = Math.PI / 2;
+  plaque.position.set(0, 2.75, -2.48);
+  const antMat = new THREE.MeshStandardMaterial({ color: 0xdfd1b8, roughness: 0.62 });
+  [-1, 1].forEach(side => {
+    const aMain = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.72, 7), antMat));
+    aMain.position.set(side * 0.28, 2.95, -2.36);
+    aMain.rotation.z = -side * 0.75;
+    const aTine = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.028, 0.36, 6), antMat));
+    aTine.position.set(side * 0.45, 3.16, -2.32);
+    aTine.rotation.z = -side * 0.15;
+  });
+
+  // 2. Woven Bearskin / Hearth Rug in front of the fire
+  const rugMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.95 });
+  const rug = addCab(new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.22, 0.04, 16), rugMat));
+  rug.scale.set(1.25, 1, 0.82);
+  rug.position.set(0, 0.36, -0.75);
+
+  // 3. Rustic Timber Table, Log Stools & Glowing Oil Lantern (left side of interior)
+  const tableTop = addCab(new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.12, 1.15), plankMat));
+  tableTop.position.set(-2.1, 1.16, 0.15);
+  [[-0.78, -0.45], [0.78, -0.45], [-0.78, 0.45], [0.78, 0.45]].forEach(([lx, lz]) => {
+    const leg = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.82, 7), darkLogMat));
+    leg.position.set(-2.1 + lx, 0.75, 0.15 + lz);
+  });
+  const tableLamp = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.26, 10), glowMat));
+  tableLamp.position.set(-1.95, 1.35, 0.08);
+  [[-2.1, 1.12], [-2.1, -0.82]].forEach(([sx, sz]) => {
+    const stool = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.56, 10), logMat));
+    stool.position.set(sx, 0.62, sz);
+  });
+
+  // 4. Cozy Hunter's Cot / Bunk Bed with Blanket & Pillow (right-back corner)
+  const bedFrame = addCab(new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.36, 2.3), darkLogMat));
+  bedFrame.position.set(2.65, 0.62, -1.45);
+  const mattress = addCab(new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.2, 2.15), new THREE.MeshStandardMaterial({ color: 0xe7e0d2, roughness: 0.92 })));
+  mattress.position.set(2.65, 0.88, -1.45);
+  const blanket = addCab(new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.22, 1.48), new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.9 })));
+  blanket.position.set(2.65, 0.9, -1.12);
+  const pillow = addCab(new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.48, 6, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.88 })));
+  pillow.rotation.z = Math.PI / 2;
+  pillow.position.set(2.65, 1.04, -2.22);
+
+  // 5. Stacked Firewood Pile & Wall Rifle Display Rack
+  for (let i = 0; i < 5; i++) {
+    const fw = addCab(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.09, 0.72, 7), logMat));
+    fw.rotation.x = Math.PI / 2;
+    fw.position.set(-1.85 + (i % 3) * 0.19, 0.44 + Math.floor(i / 3) * 0.16, -2.42);
+  }
+  const rackRifle = buildHuntingRifleMesh();
+  rackRifle.position.set(3.46, 1.72, 1.55);
+  rackRifle.rotation.y = Math.PI / 2;
+  rackRifle.scale.setScalar(1.2);
+  cabinGroup.add(rackRifle);
   scene.add(cabinGroup);
 
   // 4. Eagle Peak Lookout (96, 80) — High alpine sniper platform & fluttering flag
@@ -3406,42 +3840,101 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
 
 // ============================================================================
-// Physics, Walkable Watchtower + Walkable Fishing Dock + Collisions
+// Physics, Walkable Cabin + Treehouses + Hunting Towers + Dock + Collisions
 // ============================================================================
+function worldToLocalXZ(wx, wz, cx, cz, rotY) {
+  const dx = wx - cx, dz = wz - cz;
+  const c = Math.cos(rotY || 0), s = Math.sin(rotY || 0);
+  return { lx: dx * c - dz * s, lz: dx * s + dz * c };
+}
+function localToWorldXZ(lx, lz, cx, cz, rotY) {
+  const c = Math.cos(rotY || 0), s = Math.sin(rotY || 0);
+  return { x: cx + lx * c + lz * s, z: cz - lx * s + lz * c };
+}
+
+function sampleHuntingTowerWalkH(x, z, currentY, baseX, baseY, baseZ, rotY, deckH) {
+  const { lx, lz } = worldToLocalXZ(x, z, baseX, baseZ, rotY);
+  let h = -Infinity;
+  const deckY = baseY + deckH + 0.14;
+  if (Math.abs(lx) <= 2.38 && Math.abs(lz) <= 2.38 && currentY >= deckY - 1.35) {
+    h = Math.max(h, deckY);
+  }
+  if (lx >= 2.05 && lx <= 9.8 && Math.abs(lz) <= 1.25) {
+    const t = THREE.MathUtils.clamp((9.6 - lx) / 7.4, 0, 1);
+    const rampY = baseY - 0.6 + t * (deckH + 0.74);
+    if (currentY >= rampY - 1.35) h = Math.max(h, rampY);
+  }
+  return h;
+}
+
+function sampleTreehouseWalkH(x, z, currentY, baseX, baseY, baseZ, rotY, deckH) {
+  const { lx, lz } = worldToLocalXZ(x, z, baseX, baseZ, rotY);
+  let h = -Infinity;
+  const deckY = baseY + deckH + 0.15;
+  if (Math.hypot(lx, lz) <= 3.85 && currentY >= deckY - 1.35) {
+    h = Math.max(h, deckY);
+  }
+  if (lx >= 3.15 && lx <= 11.55 && Math.abs(lz) <= 1.25) {
+    const t = THREE.MathUtils.clamp((11.35 - lx) / 8.0, 0, 1);
+    const rampY = baseY - 0.6 + t * (deckH + 0.75);
+    if (currentY >= rampY - 1.35) h = Math.max(h, rampY);
+  }
+  return h;
+}
+
 function getWalkableSurfaceHeight(x, z, currentY) {
-  let groundH = T.getHeight(x, z);
+  let highest = T.getHeight(x, z);
 
-  // 1. Watchtower Deck & Ramp
-  const lx = x - towerInfo.x, lz = z - towerInfo.z;
-  const deckY = towerInfo.y + TOWER_DECK_H + 0.14;
-  if (Math.abs(lx) <= 2.25 && Math.abs(lz) <= 2.25 && currentY >= deckY - 1.3) return Math.max(groundH, deckY);
-  if (lx >= 2.0 && lx <= 9.4 && Math.abs(lz) <= 1.1) {
-    const rampY = towerInfo.y + THREE.MathUtils.clamp((9.2 - lx) / 7.0, 0, 1) * (TOWER_DECK_H + 0.14);
-    if (currentY >= rampY - 1.2) return Math.max(groundH, rampY);
+  // 1. All 5 World Hunting Towers (Decks & Walkable Ramps)
+  for (let i = 0; i < huntingTowersList.length; i++) {
+    const tw = huntingTowersList[i];
+    const th = sampleHuntingTowerWalkH(x, z, currentY, tw.x, tw.y, tw.z, tw.rotY || 0, tw.deckH || TOWER_DECK_H);
+    if (th > highest) highest = th;
   }
 
-  // 2. Emerald Pond Wooden Fishing Dock (local coords rotated by -dockInfo.angle)
-  const dxD = x - dockInfo.x, dzD = z - dockInfo.z;
-  const cD = Math.cos(-dockInfo.angle), sD = Math.sin(-dockInfo.angle);
-  const localDockX = dxD * cD - dzD * sD;
-  const localDockZ = dxD * sD + dzD * cD;
-  if (Math.abs(localDockX) <= 1.75 && localDockZ >= -1.6 && localDockZ <= 11.2) {
-    return Math.max(groundH, dockInfo.y + 0.14);
+  // 2. All 4 World Canopy Treehouses (Octagonal Decks & Walkable Ramps)
+  for (let i = 0; i < treehousesList.length; i++) {
+    const th = treehousesList[i];
+    const thH = sampleTreehouseWalkH(x, z, currentY, th.x, th.y, th.z, th.rotY || 0, th.deckH || 5.0);
+    if (thH > highest) highest = thH;
   }
 
-  // 3. Eagle Peak Wooden Platform
+  // 3. Walk-In Timber Creek Log Cabin (Interior Floor, Covered Porch & Front Step)
+  const cabLocal = worldToLocalXZ(x, z, cabinInfo.x, cabinInfo.z, cabinInfo.rotY ?? 0.55);
+  if (Math.abs(cabLocal.lx) <= 4.1 && cabLocal.lz >= -3.15 && cabLocal.lz <= 5.55) {
+    const floorY = cabinInfo.y + 0.34;
+    if (currentY >= floorY - 1.4) highest = Math.max(highest, floorY);
+  } else if (Math.abs(cabLocal.lx) <= 1.8 && cabLocal.lz > 5.55 && cabLocal.lz <= 6.5) {
+    const stepY = cabinInfo.y + THREE.MathUtils.clamp((6.45 - cabLocal.lz) / 0.9, 0, 1) * 0.34;
+    if (currentY >= stepY - 1.2) highest = Math.max(highest, stepY);
+  }
+
+  // 4. Emerald Pond Wooden Fishing Dock
+  const dockLocal = worldToLocalXZ(x, z, dockInfo.x, dockInfo.z, dockInfo.angle);
+  if (Math.abs(dockLocal.lx) <= 1.75 && dockLocal.lz >= -1.6 && dockLocal.lz <= 11.2) {
+    highest = Math.max(highest, dockInfo.y + 0.14);
+  }
+
+  // 5. Eagle Peak Wooden Platform
   if (Math.abs(x - peakInfo.x) <= 3.2 && Math.abs(z - peakInfo.z) <= 3.2) {
-    return Math.max(groundH, peakInfo.y + 0.46);
+    highest = Math.max(highest, peakInfo.y + 0.46);
   }
 
-  // 4. Player-Built Walkable Floors, Stairs, Cabins & Lodges!
-  let highest = groundH;
+  // 6. Player-Built Walkable Floors, Stairs, Cabins, Lodges, Treehouses & Hunting Towers!
   for (const { data: b } of buildingsMap.values()) {
-    const dx = x - b.x, dz = z - b.z;
-    const c = Math.cos(-(b.rotY || 0)), s = Math.sin(-(b.rotY || 0));
-    const lxB = dx * c - dz * s;
-    const lzB = dx * s + dz * c;
+    const rot = b.rotY || 0;
+    if (b.type === 'treehouse') {
+      const thH = sampleTreehouseWalkH(x, z, currentY, b.x, b.y, b.z, rot, 4.8);
+      if (thH > highest) highest = thH;
+      continue;
+    }
+    if (b.type === 'hunting_tower') {
+      const twH = sampleHuntingTowerWalkH(x, z, currentY, b.x, b.y, b.z, rot, 5.1);
+      if (twH > highest) highest = twH;
+      continue;
+    }
 
+    const { lx: lxB, lz: lzB } = worldToLocalXZ(x, z, b.x, b.z, rot);
     if (b.type === 'floor' && Math.abs(lxB) <= 2.1 && Math.abs(lzB) <= 2.1) {
       const topY = b.y + 0.28;
       if (currentY >= topY - 1.2) highest = Math.max(highest, topY);
@@ -3467,9 +3960,8 @@ function resolveWorldCollisions(pos) {
   if (r > T.PLAYABLE_RADIUS - 2) { const s = (T.PLAYABLE_RADIUS - 2) / r; pos.x *= s; pos.z *= s; }
 
   // Allow walking onto Fishing Dock above water; otherwise block deep water!
-  const dxD = pos.x - dockInfo.x, dzD = pos.z - dockInfo.z;
-  const cD = Math.cos(-dockInfo.angle), sD = Math.sin(-dockInfo.angle);
-  const onDock = Math.abs(dxD * cD - dzD * sD) <= 1.8 && (dxD * sD + dzD * cD) >= -1.7 && (dxD * sD + dzD * cD) <= 11.3;
+  const dockLocal = worldToLocalXZ(pos.x, pos.z, dockInfo.x, dockInfo.z, dockInfo.angle);
+  const onDock = Math.abs(dockLocal.lx) <= 1.8 && dockLocal.lz >= -1.7 && dockLocal.lz <= 11.3;
   if (!onDock && T.getHeight(pos.x, pos.z) < T.WATER_LEVEL - 0.85) {
     const dx = pos.x - T.POND_CENTER.x, dz = pos.z - T.POND_CENTER.z;
     const len = Math.hypot(dx, dz) || 1;
@@ -3487,18 +3979,55 @@ function resolveWorldCollisions(pos) {
     const dx = pos.x - rk.x, dz = pos.z - rk.z, minD = rk.radius * 0.72 + playerR, d2 = dx * dx + dz * dz;
     if (d2 < minD * minD && d2 > 0.0001) { const d = Math.sqrt(d2); pos.x = rk.x + (dx / d) * minD; pos.z = rk.z + (dz / d) * minD; }
   }
-  // Cabin solid walls collision
-  const dxC = pos.x - cabinInfo.x, dzC = pos.z - cabinInfo.z, minDC = 4.2 + playerR, d2C = dxC * dxC + dzC * dzC;
-  if (d2C < minDC * minDC && d2C > 0.0001) { const d = Math.sqrt(d2C); pos.x = cabinInfo.x + (dxC / d) * minDC; pos.z = cabinInfo.z + (dzC / d) * minDC; }
 
-  // Player-built wall collisions (with open doorways on cabins, lodges & door_walls!)
+  // Treehouses giant redwood central trunks (so players walk cleanly around them on ground & up on deck!)
+  for (let i = 0; i < treehousesList.length; i++) {
+    const th = treehousesList[i];
+    const trunkR = pos.y > th.y + (th.deckH || 5.0) - 0.5 ? 1.02 : 1.32;
+    const dx = pos.x - th.x, dz = pos.z - th.z, minD = trunkR + playerR, d2 = dx * dx + dz * dz;
+    if (d2 < minD * minD && d2 > 0.0001) { const d = Math.sqrt(d2); pos.x = th.x + (dx / d) * minD; pos.z = th.z + (dz / d) * minD; }
+  }
+
+  // Walk-In Timber Creek Log Cabin oriented wall collisions (leaves wide front doorway open!)
+  if (pos.y < cabinInfo.y + 3.7 && pos.y + 1.8 > cabinInfo.y) {
+    const rotC = cabinInfo.rotY ?? 0.55;
+    let { lx, lz } = worldToLocalXZ(pos.x, pos.z, cabinInfo.x, cabinInfo.z, rotC);
+    let pushedC = false;
+    const pushCab = (cx, cz, hx, hz) => {
+      const px = lx - cx, pz = lz - cz;
+      const ox = hx + playerR - Math.abs(px);
+      const oz = hz + playerR - Math.abs(pz);
+      if (ox > 0 && oz > 0) {
+        if (ox < oz) lx += px >= 0 ? ox : -ox;
+        else lz += pz >= 0 ? oz : -oz;
+        pushedC = true;
+      }
+    };
+    pushCab(0, -3.0, 4.0, 0.24);        // back log wall
+    pushCab(-3.8, 0, 0.24, 3.1);        // left log wall
+    pushCab(3.8, 0, 0.24, 3.1);         // right log wall
+    pushCab(-2.55, 3.0, 1.25, 0.24);    // front-left wall (leaves center X in [-1.3, +1.3] wide open!)
+    pushCab(2.55, 3.0, 1.25, 0.24);     // front-right wall
+    pushCab(0, -2.55, 1.0, 0.45);       // stone fireplace hearth
+    pushCab(-2.1, 0.15, 0.85, 0.5);     // interior rustic table
+    pushCab(2.65, -1.45, 0.65, 1.1);    // interior hunter's bunk
+    if (pushedC) {
+      const wPos = localToWorldXZ(lx, lz, cabinInfo.x, cabinInfo.z, rotC);
+      pos.x = wPos.x; pos.z = wPos.z;
+    }
+  }
+
+  // Player-built wall & treehouse trunk collisions (with open doorways on cabins, lodges & door_walls!)
   for (const { data: b } of buildingsMap.values()) {
+    if (b.type === 'treehouse') {
+      const trunkR = pos.y > b.y + 4.3 ? 1.02 : 1.32;
+      const dx = pos.x - b.x, dz = pos.z - b.z, minD = trunkR + playerR, d2 = dx * dx + dz * dz;
+      if (d2 < minD * minD && d2 > 0.0001) { const d = Math.sqrt(d2); pos.x = b.x + (dx / d) * minD; pos.z = b.z + (dz / d) * minD; }
+      continue;
+    }
     if (pos.y > b.y + 3.4 || pos.y + 1.8 < b.y) continue;
     const rot = b.rotY || 0;
-    const c = Math.cos(-rot), s = Math.sin(-rot);
-    const dx = pos.x - b.x, dz = pos.z - b.z;
-    let lx = dx * c - dz * s;
-    let lz = dx * s + dz * c;
+    let { lx, lz } = worldToLocalXZ(pos.x, pos.z, b.x, b.z, rot);
     let pushed = false;
 
     const pushBox = (cx, cz, hx, hz) => {
@@ -3532,9 +4061,8 @@ function resolveWorldCollisions(pos) {
     }
 
     if (pushed) {
-      const cw = Math.cos(rot), sw = Math.sin(rot);
-      pos.x = b.x + lx * cw - lz * sw;
-      pos.z = b.z + lx * sw + lz * cw;
+      const wPos = localToWorldXZ(lx, lz, b.x, b.z, rot);
+      pos.x = wPos.x; pos.z = wPos.z;
     }
   }
 }
@@ -3578,12 +4106,36 @@ function renderRadar(elapsed) {
     ctx.fillText(loc.short, rx, ry - 5);
   });
 
-  // Player-built cabins, lodges & campfires on radar
+  // 5 Hunting Towers (amber diamonds) & 4 Canopy Treehouses (lime triangles)
+  huntingTowersList.forEach(tw => {
+    const p = toRadar(tw.x, tw.z);
+    if (p.dist > range + 15) return;
+    let rx = p.x, ry = p.y;
+    const rd = Math.hypot(rx - cx, ry - cy);
+    if (rd > cx - 10) { rx = cx + ((rx - cx) / rd) * (cx - 10); ry = cy + ((ry - cy) / rd) * (cx - 10); }
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.moveTo(rx, ry - 4); ctx.lineTo(rx + 3.5, ry); ctx.lineTo(rx, ry + 4); ctx.lineTo(rx - 3.5, ry);
+    ctx.closePath(); ctx.fill();
+  });
+  treehousesList.forEach(th => {
+    const p = toRadar(th.x, th.z);
+    if (p.dist > range + 15) return;
+    let rx = p.x, ry = p.y;
+    const rd = Math.hypot(rx - cx, ry - cy);
+    if (rd > cx - 10) { rx = cx + ((rx - cx) / rd) * (cx - 10); ry = cy + ((ry - cy) / rd) * (cx - 10); }
+    ctx.fillStyle = '#84cc16';
+    ctx.beginPath();
+    ctx.moveTo(rx, ry - 4.2); ctx.lineTo(rx + 3.8, ry + 3); ctx.lineTo(rx - 3.8, ry + 3);
+    ctx.closePath(); ctx.fill();
+  });
+
+  // Player-built cabins, lodges, treehouses, towers & campfires on radar
   for (const { data: b } of buildingsMap.values()) {
-    if (b.type !== 'cabin_hut' && b.type !== 'hunting_lodge' && b.type !== 'campfire') continue;
+    if (b.type !== 'cabin_hut' && b.type !== 'hunting_lodge' && b.type !== 'campfire' && b.type !== 'treehouse' && b.type !== 'hunting_tower') continue;
     const p = toRadar(b.x, b.z);
     if (p.dist > range) continue;
-    ctx.fillStyle = b.type === 'campfire' ? '#fb923c' : '#fde68a';
+    ctx.fillStyle = b.type === 'campfire' ? '#fb923c' : (b.type === 'treehouse' ? '#a3e635' : (b.type === 'hunting_tower' ? '#fbbf24' : '#fde68a'));
     ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
   }
 

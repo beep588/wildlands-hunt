@@ -213,7 +213,9 @@ const BUILD_TYPES = {
   campfire: { name: 'Campfire', cost: 12 },
   lantern: { name: 'Lantern Post', cost: 6 },
   cabin_hut: { name: 'Little Cabin', cost: 40 },
-  hunting_lodge: { name: 'Grand Lodge', cost: 75 }
+  hunting_lodge: { name: 'Grand Lodge', cost: 75 },
+  treehouse: { name: 'Forest Treehouse', cost: 55 },
+  hunting_tower: { name: 'Hunting Tower', cost: 50 }
 };
 
 let activeEvent = null;
@@ -962,11 +964,16 @@ function stepWildlife(dt) {
   for (const p of players.values()) {
     if (p.hp < 100 && now - p.lastDamagedAt > 5000) p.hp = Math.min(100, p.hp + 12 * dt);
     if (p.hp < 100) {
-      // Built campfires provide cozy healing warmth!
-      for (const b of buildings.values()) {
-        if (b.type === 'campfire' && Math.hypot(p.x - b.x, p.z - b.z) < 7.5) {
-          p.hp = Math.min(100, p.hp + 10 * dt);
-          break;
+      // Cozy warmth inside Timber Creek Log Cabin heals hunters by the fireplace!
+      if (Math.hypot(p.x - worldObjects.cabin.x, p.z - worldObjects.cabin.z) < 5.8) {
+        p.hp = Math.min(100, p.hp + 9 * dt);
+      } else {
+        // Built campfires provide cozy healing warmth!
+        for (const b of buildings.values()) {
+          if (b.type === 'campfire' && Math.hypot(p.x - b.x, p.z - b.z) < 7.5) {
+            p.hp = Math.min(100, p.hp + 10 * dt);
+            break;
+          }
         }
       }
     }
@@ -1371,7 +1378,7 @@ io.on('connection', (socket) => {
     io.emit('buildPlaced', item);
     socket.emit('woodUpdate', { wood: player.wood });
 
-    if (data.type === 'cabin_hut' || data.type === 'hunting_lodge') {
+    if (data.type === 'cabin_hut' || data.type === 'hunting_lodge' || data.type === 'treehouse' || data.type === 'hunting_tower') {
       broadcastChat({
         id: `bld_${Date.now()}`,
         system: true,

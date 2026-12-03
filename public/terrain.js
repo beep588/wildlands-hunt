@@ -177,17 +177,37 @@
     const bushes = [];
     const reeds = [];
 
-    const tower = { x: -16, z: 12, y: getHeight(-16, 12), radius: 3.1 };
+    const huntingTowers = [
+      { id: 'camp_tower', name: 'Camp Watchtower', x: -16, z: 12, y: getHeight(-16, 12), rotY: 0, deckH: 5.1, radius: 3.1 },
+      { id: 'north_tower', name: 'Timber Creek Tower', x: -56, z: -48, y: getHeight(-56, -48), rotY: 0.7, deckH: 5.3, radius: 3.1 },
+      { id: 'meadow_tower', name: 'Meadow Hunting Tower', x: 56, z: 32, y: getHeight(56, 32), rotY: -0.9, deckH: 5.5, radius: 3.1 },
+      { id: 'west_tower', name: 'West Ridge Tower', x: -94, z: 6, y: getHeight(-94, 6), rotY: 1.5, deckH: 5.5, radius: 3.1 },
+      { id: 'peak_tower', name: 'Eagle Peak Sniper Tower', x: 89, z: 76, y: getHeight(89, 76), rotY: -2.35, deckH: 5.8, radius: 3.1 }
+    ];
+    const tower = huntingTowers[0];
+
+    const treehouses = [
+      { id: 'camp_treehouse', name: 'Camp Canopy Treehouse', x: 22, z: 24, y: getHeight(22, 24), rotY: -2.4, deckH: 4.8, radius: 4.2 },
+      { id: 'pond_treehouse', name: 'Pondside Treehouse', x: 68, z: -16, y: getHeight(68, -16), rotY: -1.8, deckH: 5.0, radius: 4.2 },
+      { id: 'north_treehouse', name: 'Pine Canopy Treehouse', x: -26, z: -86, y: getHeight(-26, -86), rotY: 0.45, deckH: 5.2, radius: 4.2 },
+      { id: 'ruins_treehouse', name: 'Southwoods Treehouse', x: -46, z: 78, y: getHeight(-46, 78), rotY: 2.3, deckH: 5.0, radius: 4.2 }
+    ];
+
     const campfire = { x: 4, z: 5, y: getHeight(4, 5), radius: 1.5 };
     // Fishing dock on southwest shore of Emerald Pond extending northeast into water
     const dock = { x: 6.5, z: -15.5, y: WATER_LEVEL + 0.55, angle: Math.atan2(POND_CENTER.x - 6.5, POND_CENTER.z - (-15.5)) };
-    const cabin = { x: -78, z: -68, y: getHeight(-78, -68), radius: 6.5 };
+    const cabin = { x: -78, z: -68, y: getHeight(-78, -68), rotY: 0.55, radius: 6.5 };
     const peak = { x: 96, z: 80, y: getHeight(96, 80), radius: 5.5 };
     const ruins = { x: -90, z: 74, y: getHeight(-90, 74), radius: 11.5 };
 
     const nearLandmark = (x, z, pad) => {
       if (Math.hypot(x - CAMP_CENTER.x, z - CAMP_CENTER.z) < 16 + pad) return true;
-      if (Math.hypot(x - tower.x, z - tower.z) < 7.5 + pad) return true;
+      for (let i = 0; i < huntingTowers.length; i++) {
+        if (Math.hypot(x - huntingTowers[i].x, z - huntingTowers[i].z) < 9.5 + pad) return true;
+      }
+      for (let i = 0; i < treehouses.length; i++) {
+        if (Math.hypot(x - treehouses[i].x, z - treehouses[i].z) < 11.0 + pad) return true;
+      }
       if (Math.hypot(x - dock.x, z - dock.z) < 10 + pad) return true;
       if (Math.hypot(x - cabin.x, z - cabin.z) < 14 + pad) return true;
       if (Math.hypot(x - peak.x, z - peak.z) < 13 + pad) return true;
@@ -272,7 +292,7 @@
       }
     }
 
-    return { trees, rocks, bushes, reeds, tower, campfire, dock, cabin, peak, ruins };
+    return { trees, rocks, bushes, reeds, tower, huntingTowers, treehouses, campfire, dock, cabin, peak, ruins };
   }
 
   return {
