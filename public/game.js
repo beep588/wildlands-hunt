@@ -488,6 +488,32 @@ class SoundEngine {
     this.playNoiseBurst({ buf: 'brown', startOffset: 0.0, duration: 0.14, filterType: 'lowpass', freqStart: 95, freqEnd: 42, q: 2.2, gainPeak: 0.38, attack: 0.015 });
     this.playNoiseBurst({ buf: 'brown', startOffset: 0.22, duration: 0.12, filterType: 'lowpass', freqStart: 85, freqEnd: 38, q: 2.2, gainPeak: 0.28, attack: 0.015 });
   }
+
+  playBandage() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Soft cloth bandage wrap rustle
+    this.playNoiseBurst({ buf: 'pink', startOffset: 0.0, duration: 0.22, filterType: 'bandpass', freqStart: 1350, freqEnd: 780, q: 1.5, gainPeak: 0.14, attack: 0.03 });
+    this.playNoiseBurst({ buf: 'pink', startOffset: 0.25, duration: 0.24, filterType: 'bandpass', freqStart: 1150, freqEnd: 650, q: 1.5, gainPeak: 0.12, attack: 0.03 });
+  }
+
+  setRain(enabled) {
+    if (!this.ctx || !this.pinkBuf) return;
+    if (!this.rainGain) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.pinkBuf;
+      src.loop = true;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = 2100; bp.Q.value = 0.45;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0.0001;
+      src.connect(bp); bp.connect(gain); gain.connect(this.master);
+      src.start();
+      this.rainGain = gain;
+    }
+    const now = this.ctx.currentTime;
+    this.rainGain.gain.cancelScheduledValues(now);
+    this.rainGain.gain.setTargetAtTime(enabled ? 0.085 : 0.0001, now, 1.2);
+  }
 }
 
 const sound = new SoundEngine();
@@ -1067,6 +1093,19 @@ function buildHunterAvatar(name, colorHex, showTag = true) {
 
   root.userData = { bodyGroup, headGroup, leftLeg, rightLeg, leftArm, rightArm, heldRifle, nameTag, animPhase: Math.random() * Math.PI * 2 };
   return root;
+}
+
+function tagHunterHitboxes(avatarRoot, ids) {
+  const headGroup = avatarRoot.userData && avatarRoot.userData.headGroup;
+  avatarRoot.traverse(obj => {
+    if (!obj.isMesh) return;
+    if (ids.playerId) obj.userData.playerId = ids.playerId;
+    if (ids.outlawId) obj.userData.outlawId = ids.outlawId;
+    let isHead = false;
+    let p = obj;
+    while (p) { if (p === headGroup) { isHead = true; break; } p = p.parent; }
+    obj.userData.part = isHead ? 'head' : 'body';
+  });
 }
 
 function buildDeerMesh(animalData) {
@@ -1958,11 +1997,58 @@ const state = {
 
 const keys = {};
 const remotePlayers = new Map();
+const outlawsMap = new Map(); // AI Rival Outlaws
 const animalsMap = new Map();
 const buildingsMap = new Map(); // id -> { data, mesh }
 let buildGhost = null;
 let buildGhostType = null;
 const tracers = [];
+const shellCasings = [];
+const gunSmokePuffs = [];
+let supplyCrateMesh = null;
+let supplyCrateData = null;
+const crateFlareSmoke = [];
+
+// 3D Rain Weather Streaks
+const RAIN_COUNT = 750;
+const rainPositions = new Float32Array(RAIN_COUNT * 6);
+for (let i = 0; i < RAIN_COUNT; i++) {
+  const rx = (Math.random() - 0.5) * 60;
+  const ry = Math.random() * 28;
+  const rz = (Math.random() - 0.5) * 60;
+  rainPositions[i * 6] = rx; rainPositions[i * 6 + 1] = ry; rainPositions[i * 6 + 2] = rz;
+  rainPositions[i * 6 + 3] = rx - 0.08; rainPositions[i * 6 + 4] = ry - 0.85; rainPositions[i * 6 + 5] = rz;
+}
+const rainGeo = new THREE.BufferGeometry();
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xcbe4f2, transparent: true, opacity: 0.42 }));
+rainLines.visible = false;
+rainLines.frustumCulled = false;
+scene.add(rainLines);
+
+function buildSupplyCrateMesh() {
+  const g = new THREE.Group();
+  const boxMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.8 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.6 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.15, 1.4), boxMat);
+  body.position.y = 0.58; body.castShadow = true; body.receiveShadow = true; g.add(body);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.16, 1.46), trimMat);
+  band.position.y = 0.58; g.add(band);
+  const beacon = new THREE.PointLight(0xf97316, 2.8, 18);
+  beacon.position.y = 1.6; g.add(beacon);
+
+  // Parachute canopy (hidden once landed)
+  const chute = new THREE.Group();
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(2.4, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xf97316, side: THREE.DoubleSide, roughness: 0.7 }));
+  canopy.position.y = 4.2; chute.add(canopy);
+  [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]].forEach(([cx, cz]) => {
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 3.6, 4), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+    cord.position.set(cx * 0.65, 2.6, cz * 0.65); cord.rotation.z = -cx * 0.2; cord.rotation.x = cz * 0.2; chute.add(cord);
+  });
+  g.add(chute);
+  g.userData.chute = chute;
+  return g;
+}
 const flyingArrows = [];
 const impactParticles = [];
 const radarPings = [];
@@ -2005,6 +2091,11 @@ const crosshairEl = document.getElementById('crosshair');
 const bowChargeWrap = document.getElementById('bow-charge-wrap');
 const bowChargeFill = document.getElementById('bow-charge-fill');
 const fishingPromptEl = document.getElementById('fishing-prompt');
+const cratePromptEl = document.getElementById('crate-prompt');
+const deathBannerEl = document.getElementById('death-banner');
+const pvpZonePillEl = document.getElementById('pvp-zone-pill');
+const medkitSlotEl = document.getElementById('medkit-slot');
+const medkitCountEl = document.getElementById('medkit-count');
 const hitmarkerEl = document.getElementById('hitmarker');
 const scorePopupEl = document.getElementById('score-popup');
 const compassDirEl = document.getElementById('compass-dir');
@@ -2228,20 +2319,57 @@ socket.on('disconnect', () => {
 function upsertRemotePlayer(pData) {
   if (pData.id === state.selfId) {
     if (typeof pData.hp === 'number') state.hp = pData.hp;
+    if (typeof pData.medkits === 'number') {
+      state.medkits = pData.medkits;
+      medkitCountEl.textContent = String(state.medkits);
+      medkitSlotEl.classList.toggle('empty', state.medkits <= 0);
+    }
     return;
   }
   let rp = remotePlayers.get(pData.id);
   if (!rp) {
     const mesh = buildHunterAvatar(pData.name, pData.color, true);
+    tagHunterHitboxes(mesh, { playerId: pData.id });
     mesh.position.set(pData.x, pData.y, pData.z);
     scene.add(mesh);
-    rp = { id: pData.id, color: pData.color, mesh, targetPos: new THREE.Vector3(pData.x, pData.y, pData.z), targetYaw: pData.yaw, targetPitch: pData.pitch, state: pData.state, aiming: pData.aiming, crouching: pData.crouching };
+    rp = { id: pData.id, name: pData.name, color: pData.color, mesh, targetPos: new THREE.Vector3(pData.x, pData.y, pData.z), targetYaw: pData.yaw, targetPitch: pData.pitch, state: pData.state, aiming: pData.aiming, crouching: pData.crouching };
     remotePlayers.set(pData.id, rp);
   } else {
     rp.targetPos.set(pData.x, pData.y, pData.z);
     rp.targetYaw = pData.yaw; rp.targetPitch = pData.pitch;
     rp.state = pData.state; rp.aiming = pData.aiming; rp.crouching = pData.crouching;
   }
+}
+
+function upsertOutlawClient(oData) {
+  let entry = outlawsMap.get(oData.id);
+  if (!entry) {
+    const mesh = buildHunterAvatar(`☠ ${oData.name}`, '#dc2626', true);
+    tagHunterHitboxes(mesh, { outlawId: oData.id });
+    mesh.position.set(oData.x, oData.y, oData.z);
+    scene.add(mesh);
+    entry = { id: oData.id, name: oData.name, mesh, targetPos: new THREE.Vector3(oData.x, oData.y, oData.z), targetYaw: oData.yaw, state: oData.state, aiming: !!oData.aiming, deathProgress: 0 };
+    outlawsMap.set(oData.id, entry);
+  } else {
+    entry.targetPos.set(oData.x, oData.y, oData.z);
+    entry.targetYaw = oData.yaw;
+    entry.state = oData.state;
+    entry.aiming = !!oData.aiming;
+  }
+}
+
+function updateSupplyCrateClient(cData) {
+  supplyCrateData = cData;
+  if (!cData) {
+    if (supplyCrateMesh) { scene.remove(supplyCrateMesh); supplyCrateMesh = null; }
+    return;
+  }
+  if (!supplyCrateMesh) {
+    supplyCrateMesh = buildSupplyCrateMesh();
+    scene.add(supplyCrateMesh);
+  }
+  supplyCrateMesh.position.set(cData.x, cData.y, cData.z);
+  supplyCrateMesh.userData.chute.visible = !cData.landed;
 }
 
 function spawnAnimalClient(aData) {
@@ -2304,6 +2432,17 @@ socket.on('worldInit', (data) => {
   buildingsMap.clear();
   (data.buildings || []).forEach(spawnBuildingClient);
 
+  for (const o of outlawsMap.values()) scene.remove(o.mesh);
+  outlawsMap.clear();
+  (data.outlaws || []).forEach(upsertOutlawClient);
+
+  state.weather = data.weather || 'clear';
+  sound.setRain(state.weather === 'rain');
+  updateSupplyCrateClient(data.supplyDrop || null);
+  state.medkits = typeof data.self.medkits === 'number' ? data.self.medkits : 2;
+  medkitCountEl.textContent = String(state.medkits);
+  medkitSlotEl.classList.toggle('empty', state.medkits <= 0);
+
   chatMessagesEl.innerHTML = '';
   renderLeaderboard(data.leaderboard || []);
 
@@ -2334,7 +2473,13 @@ socket.on('playerLeft', ({ id }) => {
 socket.on('worldTick', (tick) => {
   if (!state.joined) return;
   if (typeof tick.t === 'number') state.worldTime = tick.t;
+  if (tick.w && tick.w !== state.weather) {
+    state.weather = tick.w;
+    sound.setRain(state.weather === 'rain');
+  }
+  if (tick.c !== undefined) updateSupplyCrateClient(tick.c);
   if (Array.isArray(tick.p)) for (let i = 0; i < tick.p.length; i++) upsertRemotePlayer(tick.p[i]);
+  if (Array.isArray(tick.o)) for (let i = 0; i < tick.o.length; i++) upsertOutlawClient(tick.o[i]);
   if (Array.isArray(tick.a)) {
     for (let i = 0; i < tick.a.length; i++) {
       const snap = tick.a[i];
@@ -2546,6 +2691,76 @@ socket.on('buildFeedback', (evt) => {
   if (evt && evt.message) showScorePopup(evt.message);
 });
 
+socket.on('weatherChange', (evt) => {
+  state.weather = (evt && evt.weather) || 'clear';
+  sound.setRain(state.weather === 'rain');
+  if (state.weather === 'rain') showScorePopup('🌧 A rain shower is rolling over the forest...');
+});
+
+socket.on('supplyDrop', (cData) => updateSupplyCrateClient(cData));
+
+socket.on('crateLooted', (evt) => {
+  addKillFeed(`📦 ${evt.looterName} claimed Supply Drop (+300 pts)`, '#fde047');
+  if (evt.looterId === state.selfId) {
+    sound.playHit(true, true);
+    showScorePopup('📦 SUPPLY DROP CLAIMED! +300 PTS • +150 WOOD • FULL MEDKITS!');
+  }
+});
+
+socket.on('medkitUsed', (evt) => {
+  state.hp = evt.hp;
+  state.medkits = evt.medkits;
+  medkitCountEl.textContent = String(state.medkits);
+  medkitSlotEl.classList.toggle('empty', state.medkits <= 0);
+  if (!evt.silent) {
+    sound.playBandage();
+    showScorePopup(`✚ BANDAGED (+55 HP) • ${state.medkits} Medkits left`);
+  }
+});
+
+socket.on('outlawSpawned', upsertOutlawClient);
+socket.on('outlawRemoved', ({ id }) => {
+  const o = outlawsMap.get(id);
+  if (o) { scene.remove(o.mesh); outlawsMap.delete(id); }
+});
+
+socket.on('outlawKilled', (evt) => {
+  const o = outlawsMap.get(evt.outlawId);
+  if (o) o.state = 'dead';
+  spawnBloodSpray(new THREE.Vector3(evt.x, evt.y + 1.1, evt.z), 34, 8.5);
+  spawnBloodDecal(evt.x, evt.z, 1.35);
+  addKillFeed(`☠ ${evt.killerName} eliminated ${evt.outlawName} (${evt.distance}m) +${evt.points}`, '#f87171');
+  if (evt.killerId === state.selfId) {
+    showHitmarker(true);
+    sound.playHit(true, !!evt.isHeadshot);
+    updateStreakUI(evt.streak);
+    showScorePopup(`+${evt.points} PTS • ELIMINATED ${evt.outlawName.toUpperCase()} (+1 MEDKIT)`);
+  }
+});
+
+socket.on('pvpKillConfirm', (evt) => {
+  showHitmarker(true);
+  sound.playHit(true, true);
+  updateStreakUI(evt.streak);
+  showScorePopup(`⚔ ELIMINATED ${evt.victimName.toUpperCase()} (${evt.distance}m)${evt.isHeadshot ? ' • HEADSHOT!' : ''} +${evt.points} PTS`);
+});
+
+socket.on('playerKilled', (evt) => {
+  spawnBloodSpray(new THREE.Vector3(evt.x, evt.y + 1.1, evt.z), 38, 9.0);
+  spawnBloodDecal(evt.x, evt.z, 1.45);
+  addKillFeed(`⚔ ${evt.killerName} eliminated ${evt.victimName} (${evt.distance}m)`, '#ef4444');
+});
+
+socket.on('playerEliminatedSelf', (evt) => {
+  state.pos.set(evt.respawnX, evt.respawnY, evt.respawnZ);
+  state.vel.set(0, 0, 0);
+  state.hp = 100;
+  updateStreakUI(0);
+  deathBannerEl.innerHTML = `ELIMINATED BY ${evt.killerName.toUpperCase()}<br><span style="font-size:13px;font-weight:600;color:#fecaca">${(evt.weapon || 'rifle').toUpperCase()} • ${evt.distance}m${evt.isHeadshot ? ' • HEADSHOT' : ''} — Respawned at Safe Camp</span>`;
+  deathBannerEl.classList.remove('hidden');
+  setTimeout(() => deathBannerEl.classList.add('hidden'), 3400);
+});
+
 // ============================================================================
 // Visual FX
 // ============================================================================
@@ -2682,16 +2897,50 @@ function castRayForShot(spreadX = 0, spreadY = 0, maxRange = 280) {
 
   const animalRoots = [];
   for (const a of animalsMap.values()) if (a.state !== 'dead') animalRoots.push(a.mesh);
-  const animalHits = raycaster.intersectObjects(animalRoots, true);
-  if (animalHits.length > 0 && animalHits[0].distance < closestDist) {
-    const h = animalHits[0];
+  for (const rp of remotePlayers.values()) animalRoots.push(rp.mesh);
+  for (const o of outlawsMap.values()) if (o.state !== 'dead') animalRoots.push(o.mesh);
+
+  let hitPlayerId = null;
+  let hitOutlawId = null;
+  const targetHits = raycaster.intersectObjects(animalRoots, true);
+  if (targetHits.length > 0 && targetHits[0].distance < closestDist) {
+    const h = targetHits[0];
     closestDist = h.distance;
     endPoint = h.point.clone();
     hitAnimalId = h.object.userData.animalId || null;
+    hitPlayerId = h.object.userData.playerId || null;
+    hitOutlawId = h.object.userData.outlawId || null;
     isHeadshot = h.object.userData.part === 'head';
     hitTerrain = false;
   }
-  return { endPoint, hitTerrain, hitAnimalId, isHeadshot, dir: raycaster.ray.direction.clone() };
+  return { endPoint, hitTerrain, hitAnimalId, hitPlayerId, hitOutlawId, isHeadshot, distance: closestDist, dir: raycaster.ray.direction.clone() };
+}
+
+const casingGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.045, 6);
+const casingMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.9, roughness: 0.25 });
+function spawnShellCasing() {
+  if (state.cameraMode !== 'fp') return;
+  const m = new THREE.Mesh(casingGeo, casingMat);
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  m.position.copy(camera.position).addScaledVector(right, 0.26).addScaledVector(fwd, 0.35).add(new THREE.Vector3(0, -0.14, 0));
+  scene.add(m);
+  const vel = right.multiplyScalar(1.8 + Math.random() * 0.9).add(new THREE.Vector3(0, 1.4 + Math.random() * 0.6, 0));
+  shellCasings.push({ mesh: m, vel, life: 1.4 });
+}
+
+const gunSmokeGeo = new THREE.SphereGeometry(0.11, 6, 6);
+function spawnGunSmoke(origin) {
+  for (let i = 0; i < 3; i++) {
+    const sm = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xd1d5db, transparent: true, opacity: 0.35, depthWrite: false }));
+    sm.position.copy(origin);
+    scene.add(sm);
+    gunSmokePuffs.push({
+      mesh: sm,
+      vel: new THREE.Vector3((Math.random() - 0.5) * 0.7, 0.65 + Math.random() * 0.55, (Math.random() - 0.5) * 0.7),
+      life: 0.95, maxLife: 0.95
+    });
+  }
 }
 
 function getMuzzleWorldPos() {
@@ -2825,6 +3074,10 @@ function cycleBuildPiece(delta) {
 
 function tryChopTree() {
   if (!state.joined) return;
+  if (supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2) {
+    socket.emit('lootCrate');
+    return;
+  }
   socket.emit('chopTree');
 }
 
@@ -2845,26 +3098,29 @@ function fireWeapon(drawPower = 1.0) {
   if (state.weapon === 'shotgun') {
     state.recoilPitch += 0.085; state.recoilZ = 0.2; state.muzzleFlashTimer = 0.08;
     sound.playGunshot(0, 'shotgun');
+    spawnGunSmoke(muzzleOrigin);
     const pellets = [], hits = [];
-    let anyTerrain = false, firstEnd = null;
+    let anyTerrain = false, firstEnd = null, hitPlayerId = null, hitOutlawId = null, pvpHead = false;
     for (let i = 0; i < 8; i++) {
       const spread = state.aiming ? 0.045 : 0.075;
       const r = castRayForShot((Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2, 95);
       if (!firstEnd) firstEnd = r.endPoint;
       pellets.push({ x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z });
       spawnTracer(muzzleOrigin, r.endPoint, 0xffcc66);
-      if (r.hitAnimalId) { hits.push({ animalId: r.hitAnimalId, isHeadshot: r.isHeadshot, point: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z } }); spawnBloodSpray(r.endPoint, 14, 7.2, r.dir); }
+      if (r.hitPlayerId) { hitPlayerId = r.hitPlayerId; pvpHead = pvpHead || r.isHeadshot; spawnBloodSpray(r.endPoint, 16, 7.2, r.dir); }
+      else if (r.hitOutlawId) { hitOutlawId = r.hitOutlawId; pvpHead = pvpHead || r.isHeadshot; spawnBloodSpray(r.endPoint, 16, 7.2, r.dir); }
+      else if (r.hitAnimalId) { hits.push({ animalId: r.hitAnimalId, isHeadshot: r.isHeadshot, point: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z } }); spawnBloodSpray(r.endPoint, 14, 7.2, r.dir); }
       else if (r.hitTerrain) { anyTerrain = true; if (i % 2 === 0) spawnImpactBurst(r.endPoint, 0xd6c7a1); }
     }
-    socket.emit('playerShoot', { weapon: 'shotgun', origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, endPoint: { x: firstEnd.x, y: firstEnd.y, z: firstEnd.z }, pellets, hits, hitTerrain: anyTerrain });
+    socket.emit('playerShoot', { weapon: 'shotgun', origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, endPoint: { x: firstEnd.x, y: firstEnd.y, z: firstEnd.z }, pellets, hits, hitPlayerId, hitOutlawId, isHeadshot: pvpHead, hitTerrain: anyTerrain });
   } else if (state.weapon === 'bow') {
     state.recoilPitch += 0.015; state.recoilZ = 0.05;
     sound.playGunshot(0, 'bow');
     const r = castRayForShot(0, 0, 42 + drawPower * 125);
     spawnFlyingArrow(muzzleOrigin, r.endPoint);
-    if (r.hitAnimalId) spawnBloodSpray(r.endPoint, 16, 6.0, r.dir);
+    if (r.hitAnimalId || r.hitPlayerId || r.hitOutlawId) spawnBloodSpray(r.endPoint, 16, 6.0, r.dir);
     else if (r.hitTerrain) spawnImpactBurst(r.endPoint, 0xd6c7a1);
-    socket.emit('playerShoot', { weapon: 'bow', drawPower, origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, dir: { x: r.dir.x, y: r.dir.y, z: r.dir.z }, endPoint: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z }, hitAnimalId: r.hitAnimalId, isHeadshot: r.isHeadshot, hitTerrain: r.hitTerrain });
+    socket.emit('playerShoot', { weapon: 'bow', drawPower, origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, dir: { x: r.dir.x, y: r.dir.y, z: r.dir.z }, endPoint: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z }, hitAnimalId: r.hitAnimalId, hitPlayerId: r.hitPlayerId, hitOutlawId: r.hitOutlawId, isHeadshot: r.isHeadshot, hitTerrain: r.hitTerrain });
   } else {
     const isSniper = state.weapon === 'sniper';
     const isRepeater = state.weapon === 'repeater';
@@ -2873,11 +3129,13 @@ function fireWeapon(drawPower = 1.0) {
     if (state.weapon === 'rifle') state.boltAnim = 1.0;
     state.muzzleFlashTimer = isSniper ? 0.09 : 0.065;
     sound.playGunshot(0, state.weapon);
+    spawnGunSmoke(muzzleOrigin);
+    setTimeout(() => spawnShellCasing(), isRepeater ? 90 : 260);
     if (!isRepeater) setTimeout(() => sound.playBoltCycle(), isSniper ? 380 : 240);
 
     const r = castRayForShot(0, 0, isSniper ? 340 : 250);
     spawnTracer(muzzleOrigin, r.endPoint, isSniper ? 0xfb923c : 0xffe58f);
-    if (r.hitAnimalId) spawnBloodSpray(r.endPoint, isSniper ? 28 : 18, isSniper ? 8.5 : 6.5, r.dir);
+    if (r.hitAnimalId || r.hitPlayerId || r.hitOutlawId) spawnBloodSpray(r.endPoint, isSniper ? 28 : 18, isSniper ? 8.5 : 6.5, r.dir);
     else if (r.hitTerrain) spawnImpactBurst(r.endPoint, 0xd6c7a1);
 
     socket.emit('playerShoot', {
@@ -2885,7 +3143,7 @@ function fireWeapon(drawPower = 1.0) {
       origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z },
       dir: { x: r.dir.x, y: r.dir.y, z: r.dir.z },
       endPoint: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z },
-      hitAnimalId: r.hitAnimalId, isHeadshot: r.isHeadshot, hitTerrain: r.hitTerrain
+      hitAnimalId: r.hitAnimalId, hitPlayerId: r.hitPlayerId, hitOutlawId: r.hitOutlawId, isHeadshot: r.isHeadshot, hitTerrain: r.hitTerrain
     });
   }
 
@@ -3127,6 +3385,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'Digit7') switchWeapon('hammer');
   else if (e.code === 'KeyB') switchWeapon(state.weapon === 'hammer' ? (state.lastCombatWeapon || 'rifle') : 'hammer');
   else if (e.code === 'KeyE') tryChopTree();
+  else if (e.code === 'KeyH') socket.emit('useMedkit');
   else if (e.code === 'KeyZ' && state.weapon === 'hammer') cycleBuildPiece(-1);
   else if (e.code === 'KeyX' && state.weapon === 'hammer') cycleBuildPiece(1);
   else if (e.code === 'KeyG' && state.weapon === 'hammer') { state.buildSnap = !state.buildSnap; renderBuildBar(); }
@@ -3360,6 +3619,26 @@ function renderRadar(elapsed) {
     }
   }
 
+  // Supply Drop Crate on radar (clamped to rim!)
+  if (supplyCrateData) {
+    const p = toRadar(supplyCrateData.x, supplyCrateData.z);
+    let rx = p.x, ry = p.y;
+    const rd = Math.hypot(rx - cx, ry - cy);
+    if (rd > cx - 8) { rx = cx + ((rx - cx) / rd) * (cx - 8); ry = cy + ((ry - cy) / rd) * (cx - 8); }
+    ctx.fillStyle = '#fb923c';
+    ctx.fillRect(rx - 4, ry - 4, 8, 8);
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.5; ctx.strokeRect(rx - 4, ry - 4, 8, 8);
+  }
+
+  // Rival Outlaws on radar (crimson diamonds)
+  for (const o of outlawsMap.values()) {
+    if (o.state === 'dead') continue;
+    const p = toRadar(o.mesh.position.x, o.mesh.position.z);
+    if (p.dist > 110) continue;
+    ctx.fillStyle = '#ff2a2a';
+    ctx.beginPath(); ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x + 4, p.y); ctx.lineTo(p.x, p.y + 4); ctx.lineTo(p.x - 4, p.y); ctx.closePath(); ctx.fill();
+  }
+
   for (const rp of remotePlayers.values()) {
     const p = toRadar(rp.mesh.position.x, rp.mesh.position.z);
     if (p.dist > range) continue;
@@ -3416,6 +3695,10 @@ function updateCompassAndZone() {
 
   const loc = T.getLocationAt(state.pos.x, state.pos.z);
   locationLabelEl.textContent = loc.name;
+
+  const inSafe = Math.hypot(state.pos.x - T.CAMP_CENTER.x, state.pos.z - T.CAMP_CENTER.z) <= 16;
+  pvpZonePillEl.className = inSafe ? 'safe' : 'pvp';
+  pvpZonePillEl.textContent = inSafe ? '🛡 SAFE CAMP' : '⚔ PVP ZONE';
 }
 
 function animateHunterMesh(mesh, moveState, aiming, crouching, pitch, dt) {
@@ -3720,6 +4003,24 @@ function animate() {
     crosshairEl.classList.toggle('moving', horizSpeed > 2.5 || !state.onGround);
     crosshairEl.classList.toggle('crouching', state.crouching);
 
+    // Live Rangefinder inside Scope!
+    if (showScope) {
+      state.rangeTimer = (state.rangeTimer || 0) - dt;
+      if (state.rangeTimer <= 0) {
+        state.rangeTimer = 0.12;
+        const rf = castRayForShot(0, 0, 320);
+        let tag = '';
+        if (rf.hitPlayerId && remotePlayers.has(rf.hitPlayerId)) tag = ` • ⚔ ${remotePlayers.get(rf.hitPlayerId).name.toUpperCase()}`;
+        else if (rf.hitOutlawId && outlawsMap.has(rf.hitOutlawId)) tag = ` • ☠ ${outlawsMap.get(rf.hitOutlawId).name.toUpperCase()}`;
+        else if (rf.hitAnimalId && animalsMap.has(rf.hitAnimalId)) tag = ` • ${animalsMap.get(rf.hitAnimalId).species.toUpperCase()}`;
+        scopeRangeEl.textContent = `${def.zoomLabel.split('•')[0].trim()} • ${Math.round(rf.distance)}m${tag}`;
+      }
+    }
+
+    // Supply Drop Loot Prompt
+    const nearCrate = !!(supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2);
+    cratePromptEl.classList.toggle('hidden', !nearCrate);
+
     const breathX = showScope ? Math.sin(elapsed * 1.4) * 0.0018 : 0;
     const breathY = showScope ? Math.cos(elapsed * 2.1) * 0.0022 : 0;
     const shakeX = state.cameraShake > 0 ? (Math.random() - 0.5) * state.cameraShake * 0.14 : 0;
@@ -3840,6 +4141,77 @@ function animate() {
   }
 
   updateDayCycle(state.worldTime, state.joined ? state.pos : camera.position);
+
+  // Dynamic Weather FX (Rain & Mist Fog)
+  const targetFog = state.weather === 'rain' ? 0.0095 : (state.weather === 'mist' ? 0.011 : 0.0052);
+  fog.density = THREE.MathUtils.lerp(fog.density, targetFog, Math.min(1, dt * 0.6));
+  rainLines.visible = state.weather === 'rain';
+  if (rainLines.visible) {
+    const rPos = rainGeo.attributes.position;
+    const base = state.joined ? state.pos : camera.position;
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      let y = rPos.getY(i * 2) - 34 * dt;
+      if (y < -2) y = 26;
+      const x = rPos.getX(i * 2);
+      const z = rPos.getZ(i * 2);
+      rPos.setY(i * 2, y);
+      rPos.setXYZ(i * 2 + 1, x - 0.1, y - 0.9, z);
+    }
+    rPos.needsUpdate = true;
+    rainLines.position.set(base.x, base.y, base.z);
+  }
+
+  // Supply Crate Rising Orange Signal Flare Smoke
+  if (supplyCrateData && Math.random() < dt * 7) {
+    const fl = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.48, depthWrite: false }));
+    fl.position.set(supplyCrateData.x + (Math.random() - 0.5) * 0.6, supplyCrateData.y + 1.2, supplyCrateData.z + (Math.random() - 0.5) * 0.6);
+    scene.add(fl);
+    crateFlareSmoke.push({ mesh: fl, life: 3.4, maxLife: 3.4 });
+  }
+  for (let i = crateFlareSmoke.length - 1; i >= 0; i--) {
+    const cf = crateFlareSmoke[i]; cf.life -= dt;
+    if (cf.life <= 0) { scene.remove(cf.mesh); cf.mesh.material.dispose(); crateFlareSmoke.splice(i, 1); }
+    else {
+      const p = 1 - cf.life / cf.maxLife;
+      cf.mesh.position.y += 4.2 * dt;
+      cf.mesh.position.x += Math.sin(elapsed + i) * 0.4 * dt;
+      cf.mesh.scale.setScalar(1.2 + p * 6.5);
+      cf.mesh.material.opacity = (1 - p) * 0.45;
+    }
+  }
+
+  // Animate Rival Outlaws
+  for (const o of outlawsMap.values()) {
+    o.mesh.position.lerp(o.targetPos, Math.min(1, dt * 10));
+    if (o.state === 'dead') {
+      o.deathProgress = Math.min(1, o.deathProgress + dt * 3.8);
+      o.mesh.userData.bodyGroup.rotation.x = -o.deathProgress * (Math.PI / 2);
+      o.mesh.userData.bodyGroup.position.y = -o.deathProgress * 0.25;
+      continue;
+    }
+    let diff = (o.targetYaw + Math.PI) - o.mesh.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    o.mesh.rotation.y += diff * Math.min(1, dt * 10);
+    animateHunterMesh(o.mesh, o.state === 'combat' ? 'run' : 'walk', o.aiming, false, 0, dt);
+  }
+
+  // Brass Shell Casings & Gun Smoke Puffs
+  for (let i = shellCasings.length - 1; i >= 0; i--) {
+    const sc = shellCasings[i]; sc.life -= dt;
+    if (sc.life <= 0) { scene.remove(sc.mesh); shellCasings.splice(i, 1); }
+    else { sc.vel.y -= 14 * dt; sc.mesh.position.addScaledVector(sc.vel, dt); sc.mesh.rotation.x += 18 * dt; sc.mesh.rotation.z += 12 * dt; }
+  }
+  for (let i = gunSmokePuffs.length - 1; i >= 0; i--) {
+    const gs = gunSmokePuffs[i]; gs.life -= dt;
+    if (gs.life <= 0) { scene.remove(gs.mesh); gs.mesh.material.dispose(); gunSmokePuffs.splice(i, 1); }
+    else {
+      const p = 1 - gs.life / gs.maxLife;
+      gs.mesh.position.addScaledVector(gs.vel, dt);
+      gs.mesh.scale.setScalar(1 + p * 3.2);
+      gs.mesh.material.opacity = (1 - p) * 0.34;
+    }
+  }
 
   for (const rp of remotePlayers.values()) {
     rp.mesh.position.lerp(rp.targetPos, Math.min(1, dt * 12));

@@ -186,12 +186,21 @@ const FISH_TABLE = [
 
 const players = new Map();
 const animals = new Map();
+const outlaws = new Map(); // AI Rival Outlaw Hunters for non-stop tactical PvP!
 const buildings = new Map();
 const fishingSessions = new Map(); // socketId -> { bobberX, bobberZ, state: 'waiting'|'bite', biteAt, expireAt }
 let nextAnimalId = 1;
+let nextOutlawId = 1;
 let nextBuildId = 1;
+let nextCrateId = 1;
 let colorIdx = 0;
 let worldTime = START_DAY_TIME;
+let weather = 'clear'; // 'clear' | 'mist' | 'rain'
+let nextWeatherAt = Date.now() + 180000;
+let activeCrate = null; // { id, x, y, targetY, z, landed, spawnedAt }
+let nextCrateAt = Date.now() + 22000;
+const SAFE_ZONE_RADIUS = 16;
+const OUTLAW_NAMES = ['Outlaw Vance', 'Deadeye Jack', 'Redwood Raider', 'Ironjaw Cole', 'Shadow Buck', 'Cinder Kane'];
 
 const MAX_BUILDINGS = 280;
 const BUILD_TYPES = {
@@ -377,6 +386,210 @@ function initWildlife() {
     for (let i = 0; i < count; i++) spawnAnimal(sp);
   });
   spawnAnimal('deer', { isGolden: true });
+  for (let i = 0; i < 4; i++) spawnOutlaw();
+}
+
+function isInSafeZone(x, z) {
+  return Math.hypot(x - terrain.CAMP_CENTER.x, z - terrain.CAMP_CENTER.z) <= SAFE_ZONE_RADIUS;
+}
+
+function spawnOutlaw() {
+  const id = `o${nextOutlawId++}`;
+  const spots = [worldObjects.cabin, worldObjects.peak, worldObjects.ruins, { x: 75, z: -55 }];
+  const home = spots[(nextOutlawId - 2) % spots.length];
+  const pos = getRandomSpawnPoint(46, terrain.PLAYABLE_RADIUS - 22, home, 36);
+  const outlaw = {
+    id,
+    name: OUTLAW_NAMES[(nextOutlawId - 2) % OUTLAW_NAMES.length],
+    x: pos.x, y: pos.y, z: pos.z,
+    yaw: Math.random() * Math.PI * 2,
+    pitch: 0,
+    hp: 100, maxHp: 100,
+    state: 'wander', // wander | combat | dead
+    aiming: false,
+    strafeDir: Math.random() < 0.5 ? 1 : -1,
+    targetX: pos.x, targetZ: pos.z,
+    stateTimer: 3 + Math.random() * 4,
+    lastShotAt: 0,
+    deadTimer: 0
+  };
+  outlaws.set(id, outlaw);
+  return outlaw;
+}
+
+function stepOutlawsAndDrops(dt, now) {
+  // Weather cycle
+  if (players.size > 0 && now >= nextWeatherAt) {
+    const r = Math.random();
+    weather = r < 0.55 ? 'clear' : (r < 0.8 ? 'mist' : 'rain');
+    nextWeatherAt = now + (weather === 'rain' ? 95000 : 165000);
+    io.emit('weatherChange', { weather });
+  }
+
+  // Parachuting Supply Drop Crate
+  if (activeCrate) {
+    if (!activeCrate.landed) {
+      activeCrate.y = Math.max(activeCrate.targetY, activeCrate.y - 7.5 * dt);
+      if (activeCrate.y <= activeCrate.targetY + 0.05) {
+        activeCrate.y = activeCrate.targetY;
+        activeCrate.landed = true;
+      }
+    } else if (now - activeCrate.spawnedAt > 150000) {
+      activeCrate = null;
+      io.emit('supplyDrop', null);
+      nextCrateAt = now + 55000;
+    }
+  } else if (players.size > 0 && now >= nextCrateAt) {
+    const pos = getRandomSpawnPoint(38, 128);
+    activeCrate = {
+      id: `c${nextCrateId++}`,
+      x: +pos.x.toFixed(2),
+      y: +(pos.y + 52).toFixed(2),
+      targetY: +pos.y.toFixed(2),
+      z: +pos.z.toFixed(2),
+      landed: false,
+      spawnedAt: now
+    };
+    io.emit('supplyDrop', activeCrate);
+    broadcastChat({
+      id: `drop_${now}`, system: true, name: 'AIRDROP', color: '#fb923c',
+      text: 'A Supply Drop Crate is parachuting into the valley! Follow the orange flare smoke! (+300 pts & +150 Wood)',
+      timestamp: now
+    });
+  }
+
+  // AI Rival Outlaws
+  let aliveOutlaws = 0;
+  for (const [id, o] of outlaws.entries()) {
+    if (o.state === 'dead') {
+      o.deadTimer -= dt;
+      if (o.deadTimer <= 0) {
+        outlaws.delete(id);
+        io.emit('outlawRemoved', { id });
+      }
+      continue;
+    }
+    aliveOutlaws++;
+
+    // Find nearest vulnerable player outside Camp Safe Zone
+    let target = null, bestDist = 62;
+    for (const p of players.values()) {
+      if (p.hp <= 0 || isInSafeZone(p.x, p.z) || now < (p.spawnShieldUntil || 0)) continue;
+      const d = Math.hypot(p.x - o.x, p.z - o.z);
+      if (d < bestDist) { bestDist = d; target = p; }
+    }
+
+    if (target) {
+      o.state = 'combat';
+      o.aiming = true;
+      const dx = target.x - o.x, dz = target.z - o.z;
+      const desiredYaw = Math.atan2(-dx, -dz);
+      o.yaw = normalizeAngle(o.yaw + normalizeAngle(desiredYaw - o.yaw) * Math.min(1, dt * 6));
+      o.stateTimer -= dt;
+      if (o.stateTimer <= 0) { o.strafeDir *= -1; o.stateTimer = 1.6 + Math.random() * 2.2; }
+
+      // Tactical strafing & keeping medium distance
+      const moveAngle = Math.atan2(dx, dz) + (bestDist < 18 ? Math.PI : (bestDist > 36 ? 0 : o.strafeDir * Math.PI * 0.45));
+      const spd = 3.6;
+      const nx = o.x + Math.sin(moveAngle) * spd * dt;
+      const nz = o.z + Math.cos(moveAngle) * spd * dt;
+      if (!terrain.isWater(nx, nz, 0.8) && !isInSafeZone(nx, nz) && Math.hypot(nx, nz) < terrain.PLAYABLE_RADIUS - 8) {
+        o.x = nx; o.z = nz;
+      }
+
+      // Fire rifle shot at player every ~1.7–2.5s (balanced accuracy so gunfights feel thrilling, not unfair!)
+      if (now - o.lastShotAt > 1750 + Math.random() * 750) {
+        o.lastShotAt = now;
+        const origin = { x: o.x, y: o.y + 1.55, z: o.z };
+        const hitChance = clamp(0.46 - bestDist * 0.0045, 0.16, 0.42);
+        const didHit = Math.random() < hitChance;
+        const missSpread = didHit ? 0.25 : 2.6;
+        const endPoint = {
+          x: target.x + (Math.random() - 0.5) * missSpread,
+          y: target.y + 1.2 + (Math.random() - 0.5) * (didHit ? 0.3 : 1.4),
+          z: target.z + (Math.random() - 0.5) * missSpread
+        };
+        io.emit('bulletFired', { shooterId: o.id, weapon: 'rifle', origin, endPoint, hitKind: didHit ? 'animal' : 'world' });
+
+        if (didHit) {
+          const dmg = 18 + Math.floor(Math.random() * 10);
+          target.hp = Math.max(0, target.hp - dmg);
+          target.lastDamagedAt = now;
+          const sock = io.sockets.sockets.get(target.id);
+          if (sock) {
+            sock.emit('playerDamaged', { hp: target.hp, damage: dmg, knockX: dx / Math.max(1, bestDist), knockZ: dz / Math.max(1, bestDist), source: o.name, species: 'bullet' });
+          }
+          if (target.hp <= 0) {
+            eliminatePlayer(target, { id: o.id, name: o.name, color: '#ef4444' }, 'rifle', Math.round(bestDist), false);
+          }
+        }
+      }
+    } else {
+      o.aiming = false;
+      o.state = 'wander';
+      const dx = o.targetX - o.x, dz = o.targetZ - o.z;
+      o.stateTimer -= dt;
+      if (Math.hypot(dx, dz) < 2.5 || o.stateTimer <= 0) {
+        const a = Math.random() * Math.PI * 2;
+        const tx = clamp(o.x + Math.cos(a) * (18 + Math.random() * 25), -160, 160);
+        const tz = clamp(o.z + Math.sin(a) * (18 + Math.random() * 25), -160, 160);
+        if (!terrain.isWater(tx, tz, 1.2) && !isInSafeZone(tx, tz)) { o.targetX = tx; o.targetZ = tz; }
+        o.stateTimer = 5 + Math.random() * 5;
+      } else {
+        const moveYaw = Math.atan2(dx, dz);
+        o.yaw = normalizeAngle(Math.atan2(-dx, -dz));
+        const nx = o.x + Math.sin(moveYaw) * 2.5 * dt;
+        const nz = o.z + Math.cos(moveYaw) * 2.5 * dt;
+        if (!terrain.isWater(nx, nz, 0.8) && !isInSafeZone(nx, nz)) { o.x = nx; o.z = nz; }
+      }
+    }
+    o.y = terrain.getHeight(o.x, o.z);
+  }
+
+  if (aliveOutlaws < 4 && Math.random() < dt * 0.08) {
+    io.emit('outlawSpawned', serializeOutlaw(spawnOutlaw()));
+  }
+}
+
+function serializeOutlaw(o) {
+  return {
+    id: o.id, name: o.name,
+    x: +o.x.toFixed(2), y: +o.y.toFixed(2), z: +o.z.toFixed(2),
+    yaw: +o.yaw.toFixed(2), state: o.state, aiming: !!o.aiming, hp: o.hp
+  };
+}
+
+function eliminatePlayer(victim, killer, weapon, distance, isHeadshot) {
+  const now = Date.now();
+  victim.hp = 100;
+  victim.streak = 0;
+  victim.deaths = (victim.deaths || 0) + 1;
+  victim.spawnShieldUntil = now + 4500;
+  const sp = getPlayerSpawnPoint();
+  const deathX = victim.x, deathY = victim.y, deathZ = victim.z;
+  victim.x = sp.x; victim.y = sp.y; victim.z = sp.z;
+
+  const victimSock = io.sockets.sockets.get(victim.id);
+  if (victimSock) {
+    victimSock.emit('playerEliminatedSelf', {
+      killerName: killer.name, weapon, distance, isHeadshot,
+      respawnX: sp.x, respawnY: sp.y, respawnZ: sp.z
+    });
+  }
+
+  io.emit('playerKilled', {
+    victimId: victim.id, victimName: victim.name,
+    killerId: killer.id, killerName: killer.name, killerColor: killer.color || '#ef4444',
+    weapon, distance, isHeadshot,
+    x: deathX, y: deathY, z: deathZ
+  });
+  io.emit('leaderboard', getLeaderboard());
+  broadcastChat({
+    id: `pvp_${now}_${Math.random().toString(36).slice(2, 5)}`,
+    system: true, name: 'PVP', color: '#f87171',
+    text: `${killer.name} eliminated ${victim.name} from ${distance}m${isHeadshot ? ' (HEADSHOT!)' : ''}!`,
+    timestamp: now
+  });
 }
 
 function pickWanderTarget(animal) {
@@ -793,6 +1006,7 @@ function serializePlayer(p) {
     yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3),
     state: p.state, aiming: !!p.aiming, crouching: !!p.crouching,
     weapon: p.weapon || 'rifle', hp: Math.round(p.hp),
+    medkits: p.medkits ?? 2,
     wood: Math.round(p.wood || 0),
     score: p.score, streak: p.streak
   };
@@ -935,7 +1149,8 @@ io.on('connection', (socket) => {
       x: spawn.x, y: spawn.y, z: spawn.z,
       yaw: Math.atan2(terrain.POND_CENTER.x - spawn.x, terrain.POND_CENTER.z - spawn.z),
       pitch: 0, state: 'idle', aiming: false, crouching: false,
-      weapon: 'rifle', hp: 100, wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
+      weapon: 'rifle', hp: 100, medkits: 2, wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
+      pvpKills: 0, deaths: 0, spawnShieldUntil: Date.now() + 4000,
       lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0
     };
     players.set(socket.id, player);
@@ -945,7 +1160,10 @@ io.on('connection', (socket) => {
       self: serializePlayer(player),
       players: Array.from(players.values()).map(serializePlayer),
       animals: Array.from(animals.values()).map(serializeAnimalFull),
+      outlaws: Array.from(outlaws.values()).map(serializeOutlaw),
       buildings: Array.from(buildings.values()),
+      supplyDrop: activeCrate,
+      weather,
       leaderboard: getLeaderboard(),
       worldTime,
       activeEvent
@@ -1180,6 +1398,49 @@ io.on('connection', (socket) => {
     socket.emit('woodUpdate', { wood: player.wood });
   });
 
+  // Field Medkit ([H] key) & Supply Drop Loot ([E] near crate)
+  socket.on('useMedkit', () => {
+    const player = players.get(socket.id);
+    if (!player) return;
+    if ((player.medkits || 0) <= 0) {
+      socket.emit('buildFeedback', { ok: false, message: 'No Medkits left! Hunt Rival Outlaws or Supply Drops for more.' });
+      return;
+    }
+    if (player.hp >= 100) {
+      socket.emit('buildFeedback', { ok: false, message: 'Already at full 100 HP!' });
+      return;
+    }
+    player.medkits--;
+    player.hp = Math.min(100, player.hp + 55);
+    socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits });
+  });
+
+  socket.on('lootCrate', () => {
+    const player = players.get(socket.id);
+    if (!player || !activeCrate || !activeCrate.landed) return;
+    if (Math.hypot(player.x - activeCrate.x, player.z - activeCrate.z) > 6.5) return;
+
+    const crateId = activeCrate.id;
+    activeCrate = null;
+    nextCrateAt = Date.now() + 70000;
+    player.score += 300;
+    player.wood = Math.min(2000, (player.wood || 0) + 150);
+    player.hp = 100;
+    player.medkits = 3;
+    persistPlayerProgress(player);
+
+    io.emit('supplyDrop', null);
+    io.emit('crateLooted', { crateId, looterId: player.id, looterName: player.name, looterColor: player.color });
+    socket.emit('woodUpdate', { wood: player.wood });
+    socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits });
+    io.emit('leaderboard', getLeaderboard());
+    broadcastChat({
+      id: `loot_${Date.now()}`, system: true, name: 'AIRDROP', color: '#fde047',
+      text: `${player.name} claimed the Supply Drop Crate! (+300 pts, +150 Wood, Full Medkits)`,
+      timestamp: Date.now()
+    });
+  });
+
   socket.on('playerShoot', (data) => {
     const player = players.get(socket.id);
     if (!player || !data) return;
@@ -1200,11 +1461,105 @@ io.on('connection', (socket) => {
     const noiseMult = weapon === 'bow' ? 0.0 : (weapon === 'sniper' ? 1.45 : (weapon === 'shotgun' ? 1.15 : 1.0));
     alertWildlifeFromGunshot(origin.x, origin.z, player.id, noiseMult);
 
+    // 1. Check PvP Player Hit!
+    let anyHit = false;
+    if (data.hitPlayerId && players.has(data.hitPlayerId) && data.hitPlayerId !== player.id) {
+      const victim = players.get(data.hitPlayerId);
+      const dist = Math.round(Math.hypot(player.x - victim.x, player.z - victim.z));
+      if (isInSafeZone(player.x, player.z) || isInSafeZone(victim.x, victim.z) || now < (victim.spawnShieldUntil || 0)) {
+        socket.emit('buildFeedback', { ok: false, message: 'Camp Safe Zone / Spawn Protection — Step outside camp for PvP!' });
+      } else {
+        const hitDist = Math.hypot((endPoint.x || victim.x) - victim.x, (endPoint.z || victim.z) - victim.z);
+        if (hitDist <= 4.5) {
+          anyHit = true;
+          const isHeadshot = !!data.isHeadshot;
+          const pvpDmg = weapon === 'sniper' ? (isHeadshot ? 100 : 75)
+            : weapon === 'rifle' ? (isHeadshot ? 100 : 48)
+              : weapon === 'shotgun' ? Math.round(clamp(1.15 - dist / 42, 0.25, 1.0) * (isHeadshot ? 105 : 82))
+                : weapon === 'bow' ? (isHeadshot ? 95 : 55)
+                  : (isHeadshot ? 78 : 35);
+
+          victim.hp = Math.max(0, victim.hp - pvpDmg);
+          victim.lastDamagedAt = now;
+          const vSock = io.sockets.sockets.get(victim.id);
+          if (vSock) {
+            vSock.emit('playerDamaged', {
+              hp: victim.hp, damage: pvpDmg,
+              knockX: (victim.x - player.x) / Math.max(1, dist),
+              knockZ: (victim.z - player.z) / Math.max(1, dist),
+              source: player.name, species: 'bullet'
+            });
+          }
+          io.emit('animalWounded', { x: victim.x, y: victim.y, z: victim.z, heavy: isHeadshot || weapon === 'sniper' || weapon === 'shotgun' });
+
+          if (victim.hp <= 0) {
+            let pts = 250 + (isHeadshot ? 100 : 0) + (victim.streak >= 2 ? 100 : 0);
+            player.score += pts;
+            player.pvpKills = (player.pvpKills || 0) + 1;
+            player.streak = Math.min(5, (player.streak || 0) + 1);
+            player.lastKillAt = now;
+            player.wood = Math.min(2000, (player.wood || 0) + 50);
+            player.medkits = Math.min(3, (player.medkits || 0) + 1);
+            persistPlayerProgress(player);
+            socket.emit('woodUpdate', { wood: player.wood });
+            socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, silent: true });
+            socket.emit('pvpKillConfirm', { victimName: victim.name, points: pts, distance: dist, isHeadshot, streak: player.streak });
+            eliminatePlayer(victim, player, weapon, dist, isHeadshot);
+          } else {
+            socket.emit('animalHit', { animalId: victim.id, species: victim.name, hp: victim.hp, maxHp: 100, distance: dist, isHeadshot });
+          }
+        }
+      }
+    }
+
+    // 2. Check AI Rival Outlaw Hit!
+    if (!anyHit && data.hitOutlawId && outlaws.has(data.hitOutlawId)) {
+      const o = outlaws.get(data.hitOutlawId);
+      if (o && o.state !== 'dead') {
+        const hitDist = Math.hypot((endPoint.x || o.x) - o.x, (endPoint.z || o.z) - o.z);
+        if (hitDist <= 4.5) {
+          anyHit = true;
+          const dist = Math.round(Math.hypot(player.x - o.x, player.z - o.z));
+          const isHeadshot = !!data.isHeadshot;
+          const dmg = weapon === 'sniper' ? (isHeadshot ? 140 : 85)
+            : weapon === 'rifle' ? (isHeadshot ? 100 : 55)
+              : weapon === 'shotgun' ? Math.round(clamp(1.15 - dist / 42, 0.25, 1.0) * 95)
+                : weapon === 'bow' ? (isHeadshot ? 100 : 60)
+                  : (isHeadshot ? 80 : 40);
+          o.hp -= dmg;
+          io.emit('animalWounded', { x: o.x, y: o.y, z: o.z, heavy: isHeadshot || weapon === 'sniper' });
+
+          if (o.hp <= 0) {
+            o.hp = 0; o.state = 'dead'; o.deadTimer = 5.5;
+            const pts = 275 + (isHeadshot ? 100 : 0);
+            player.score += pts;
+            player.streak = Math.min(5, (player.streak || 0) + 1);
+            player.lastKillAt = now;
+            player.wood = Math.min(2000, (player.wood || 0) + 60);
+            player.medkits = Math.min(3, (player.medkits || 0) + 1);
+            persistPlayerProgress(player);
+            socket.emit('woodUpdate', { wood: player.wood });
+            socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, silent: true });
+            io.emit('outlawKilled', {
+              outlawId: o.id, outlawName: o.name,
+              killerId: player.id, killerName: player.name, killerColor: player.color,
+              points: pts, streak: player.streak, distance: dist, isHeadshot,
+              x: o.x, y: o.y, z: o.z
+            });
+            io.emit('leaderboard', getLeaderboard());
+          } else {
+            socket.emit('animalHit', { animalId: o.id, species: o.name, hp: o.hp, maxHp: o.maxHp, distance: dist, isHeadshot });
+          }
+        }
+      }
+    }
+
+    // 3. Check Wildlife Hits
     const rawHits = Array.isArray(data.hits) && data.hits.length
       ? data.hits.slice(0, 6)
       : (data.hitAnimalId ? [{ animalId: data.hitAnimalId, isHeadshot: !!data.isHeadshot, point: endPoint }] : []);
 
-    let anyAnimalHit = false;
+    let anyAnimalHit = anyHit;
     const processed = new Set();
 
     for (const h of rawHits) {
@@ -1273,11 +1628,15 @@ setInterval(() => {
   stepEvents(now);
   stepFishing(now);
   stepWildlife(TICK_DT);
+  stepOutlawsAndDrops(TICK_DT, now);
 
   if (players.size === 0) return;
 
   const playerSnapshot = [];
   for (const p of players.values()) playerSnapshot.push(serializePlayer(p));
+
+  const outlawSnapshot = [];
+  for (const o of outlaws.values()) outlawSnapshot.push(serializeOutlaw(o));
 
   let animalSnapshot = null;
   if (tickCount % 2 === 0) {
@@ -1292,7 +1651,14 @@ setInterval(() => {
     }
   }
 
-  io.emit('worldTick', { t: +worldTime.toFixed(4), p: playerSnapshot, a: animalSnapshot });
+  io.emit('worldTick', {
+    t: +worldTime.toFixed(4),
+    w: weather,
+    c: activeCrate ? { id: activeCrate.id, x: activeCrate.x, y: +activeCrate.y.toFixed(2), z: activeCrate.z, landed: activeCrate.landed } : null,
+    p: playerSnapshot,
+    o: outlawSnapshot,
+    a: animalSnapshot
+  });
 }, Math.round(1000 / TICK_RATE));
 
 server.listen(PORT, '0.0.0.0', () => {

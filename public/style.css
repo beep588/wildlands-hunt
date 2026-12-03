@@ -197,6 +197,74 @@ body {
   border-color: rgba(217, 119, 6, 0.35);
 }
 
+#pvp-zone-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  backdrop-filter: blur(8px);
+}
+
+#pvp-zone-pill.safe {
+  background: rgba(21, 128, 61, 0.72);
+  border: 1px solid rgba(134, 239, 172, 0.55);
+  color: #dcfce7;
+}
+
+#pvp-zone-pill.pvp {
+  background: rgba(153, 27, 27, 0.78);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fee2e2;
+}
+
+#crate-prompt {
+  position: fixed;
+  top: calc(50% + 76px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(154, 52, 18, 0.9);
+  border: 1px solid #fde047;
+  color: #fef08a;
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 0 20px rgba(251, 146, 60, 0.55);
+}
+
+#death-banner {
+  position: fixed;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(69, 10, 10, 0.92);
+  border: 2px solid #ef4444;
+  color: #fee2e2;
+  padding: 16px 28px;
+  border-radius: 14px;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-align: center;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.7);
+}
+
+.medkit-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(220, 38, 38, 0.25);
+  border: 1px solid rgba(248, 113, 113, 0.48);
+  color: #fecaca;
+}
+
+.medkit-pill.empty { opacity: 0.4; }
+
 .loc-pin { color: #38bdf8; }
 
 #streak-pill {
