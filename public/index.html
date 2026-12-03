@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wildlands Hunt — 3D Multiplayer Hunting & Fishing</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-container"></div>
+  <div id="damage-vignette"></div>
+
+  <!-- Rifle / Sniper Scope Overlay -->
+  <div id="scope-overlay" class="hidden">
+    <svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice" class="scope-svg">
+      <defs>
+        <radialGradient id="scopeVignette" cx="50%" cy="50%" r="50%">
+          <stop offset="68%" stop-color="rgba(0,0,0,0)" />
+          <stop offset="86%" stop-color="rgba(0,0,0,0.45)" />
+          <stop offset="93%" stop-color="rgba(0,0,0,0.96)" />
+          <stop offset="100%" stop-color="rgba(0,0,0,1)" />
+        </radialGradient>
+        <mask id="lensMask">
+          <rect width="1000" height="1000" fill="white" />
+          <circle cx="500" cy="500" r="355" fill="black" />
+        </mask>
+      </defs>
+      <rect width="1000" height="1000" fill="#050706" mask="url(#lensMask)" />
+      <circle cx="500" cy="500" r="356" fill="url(#scopeVignette)" />
+      <line x1="145" y1="500" x2="365" y2="500" stroke="#0c0f0e" stroke-width="5" />
+      <line x1="635" y1="500" x2="855" y2="500" stroke="#0c0f0e" stroke-width="5" />
+      <line x1="500" y1="635" x2="500" y2="855" stroke="#0c0f0e" stroke-width="5" />
+      <line x1="145" y1="500" x2="855" y2="500" stroke="rgba(15,20,18,0.85)" stroke-width="1.4" />
+      <line x1="500" y1="145" x2="500" y2="855" stroke="rgba(15,20,18,0.85)" stroke-width="1.4" />
+      <g stroke="rgba(15,20,18,0.85)" stroke-width="1.6">
+        <line x1="493" y1="540" x2="507" y2="540" />
+        <line x1="491" y1="580" x2="509" y2="580" />
+        <line x1="489" y1="620" x2="511" y2="620" />
+        <line x1="495" y1="460" x2="505" y2="460" />
+        <line x1="460" y1="494" x2="460" y2="506" />
+        <line x1="420" y1="494" x2="420" y2="506" />
+        <line x1="540" y1="494" x2="540" y2="506" />
+        <line x1="580" y1="494" x2="580" y2="506" />
+      </g>
+      <circle cx="500" cy="500" r="2.6" fill="#ef4444" />
+      <circle cx="500" cy="500" r="355" fill="none" stroke="#1e2422" stroke-width="6" />
+    </svg>
+    <div id="scope-range" class="scope-range">ZOOM 3.5x • HOLD RMB</div>
+  </div>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top Left Forest Radar Minimap -->
+    <div id="radar-panel" class="glass-panel">
+      <canvas id="radar-canvas" width="156" height="156"></canvas>
+      <div class="radar-legend">
+        <span><i class="rdot r-gold"></i>Stag</span>
+        <span><i class="rdot r-bear"></i>Predator</span>
+        <span><i class="rdot r-deer"></i>Game</span>
+      </div>
+    </div>
+
+    <!-- Top Center Compass, Zone, Time, Event & Streak -->
+    <div id="top-stack">
+      <div id="top-bar">
+        <div id="compass-box">
+          <span id="compass-dir">N</span>
+          <span id="compass-deg">000°</span>
+        </div>
+        <div id="location-box">
+          <span class="loc-pin">✦</span>
+          <span id="location-label">Hunter's Camp</span>
+        </div>
+        <div id="time-box">
+          <span id="time-icon">☀</span>
+          <span id="time-label">14:00</span>
+        </div>
+        <div id="players-online-box">
+          <span class="dot-online"></span>
+          <span id="online-count">1 Hunter</span>
+        </div>
+        <div id="wood-box" title="Press E near pine trees to chop more timber">
+          <span>🪵</span>
+          <span id="wood-count">450</span>
+        </div>
+        <div id="streak-pill" class="hidden">STREAK x1.25</div>
+      </div>
+
+      <div id="event-banner" class="hidden">
+        <span class="evt-badge">BOUNTY</span>
+        <span id="event-title">FISHING FRENZY — 2x Points!</span>
+        <span id="event-timer">45s</span>
+      </div>
+
+      <div id="embed-hint" class="hidden">
+        Embed Mode: Drag mouse or Arrow Keys to look • <a id="popout-link" href="#" target="_blank" rel="noopener">Open Fullscreen ↗</a>
+      </div>
+    </div>
+
+    <!-- Center Crosshair, Bow Charge, Fishing Prompt & Hitmarker -->
+    <div id="crosshair">
+      <span class="ch-line ch-top"></span>
+      <span class="ch-line ch-bottom"></span>
+      <span class="ch-line ch-left"></span>
+      <span class="ch-line ch-right"></span>
+      <span class="ch-dot"></span>
+    </div>
+
+    <div id="bow-charge-wrap" class="hidden">
+      <div id="bow-charge-fill"></div>
+    </div>
+
+    <div id="fishing-prompt" class="hidden"></div>
+
+    <div id="hitmarker" class="hidden">
+      <span class="hm hm-1"></span>
+      <span class="hm hm-2"></span>
+      <span class="hm hm-3"></span>
+      <span class="hm hm-4"></span>
+    </div>
+
+    <div id="score-popup" class="hidden"></div>
+
+    <!-- Top Right Leaderboard -->
+    <aside id="leaderboard-panel" class="glass-panel">
+      <div class="panel-header">
+        <span>LEADERBOARD</span>
+        <span class="panel-sub">SCORE</span>
+      </div>
+      <ul id="leaderboard-list"></ul>
+    </aside>
+
+    <!-- Kill / Catch Feed -->
+    <div id="kill-feed"></div>
+
+    <!-- Bottom Left Self-Deleting Fading Chat (No Scroll!) -->
+    <section id="chat-panel">
+      <div id="chat-messages"></div>
+      <div id="chat-bar" class="glass-panel">
+        <form id="chat-form" autocomplete="off">
+          <input
+            id="chat-input"
+            type="text"
+            maxlength="160"
+            placeholder="Press Enter to chat..."
+          />
+          <button id="chat-send-btn" type="submit">Send</button>
+          <button id="chat-toggle-btn" type="button" title="Toggle chat (T)">[T]</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Build Mode Blueprint Selector Bar -->
+    <div id="build-bar" class="glass-panel hidden">
+      <div id="build-pieces-row" class="build-pieces-row"></div>
+      <div class="build-hints">
+        <span><kbd>Z</kbd>/<kbd>X</kbd> or <b>Scroll</b> Piece</span>
+        <span><kbd>R</kbd> Rotate</span>
+        <span><kbd>G</kbd> <b id="snap-label">Snap: ON</b></span>
+        <span><b>LMB</b> Place</span>
+        <span><b>RMB</b> Demolish</span>
+        <span><kbd>E</kbd> Chop Tree (+25🪵)</span>
+      </div>
+    </div>
+
+    <!-- Bottom Right 7-Slot Hotbar, Deer Call, HP & Stamina -->
+    <section id="status-hud" class="glass-panel">
+      <div class="weapon-slots">
+        <div class="w-slot active" data-weapon="rifle"><kbd>1</kbd>Rifle</div>
+        <div class="w-slot" data-weapon="shotgun"><kbd>2</kbd>Shot</div>
+        <div class="w-slot" data-weapon="bow"><kbd>3</kbd>Bow</div>
+        <div class="w-slot" data-weapon="sniper"><kbd>4</kbd>.50</div>
+        <div class="w-slot" data-weapon="repeater"><kbd>5</kbd>Carb</div>
+        <div class="w-slot fish-slot" data-weapon="fishing_rod"><kbd>6</kbd>Rod</div>
+        <div class="w-slot build-slot" data-weapon="hammer"><kbd>7</kbd>Build</div>
+      </div>
+
+      <div class="status-row">
+        <div class="weapon-info">
+          <div id="weapon-name" class="weapon-name">MODEL 70 BOLT RIFLE</div>
+          <div id="ammo-pips" class="ammo-pips"></div>
+        </div>
+        <div class="right-status">
+          <div id="call-slot" class="call-pill"><kbd>Q</kbd> Deer Call</div>
+          <div class="ammo-count">
+            <span id="ammo-text">5</span><span id="ammo-max" class="ammo-max">/5</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="reload-bar-wrap" class="bar-wrap hidden">
+        <div id="reload-bar" class="bar-fill reload-fill"></div>
+      </div>
+
+      <div class="vitals-grid">
+        <div class="stamina-row">
+          <span class="stamina-label">HP</span>
+          <div class="bar-wrap">
+            <div id="hp-bar" class="bar-fill hp-fill"></div>
+          </div>
+        </div>
+        <div class="stamina-row">
+          <span class="stamina-label">STM</span>
+          <div class="bar-wrap">
+            <div id="stamina-bar" class="bar-fill stamina-fill"></div>
+          </div>
+          <span id="cam-mode-badge" class="badge">1P [V]</span>
+        </div>
+      </div>
+
+      <div class="controls-strip">
+        <span><b>1–6</b> Weapons &amp; Rod</span>
+        <span><b>7 / B</b> Build Houses</span>
+        <span><b>E</b> Chop Wood</span>
+        <span><b>Q</b> Deer Call</span>
+        <span><b>Enter</b> Chat</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- Join / Pause Menu Overlay -->
+  <div id="menu-overlay">
+    <div class="menu-card glass-panel">
+      <div class="menu-eyebrow">OPEN-WORLD MULTIPLAYER</div>
+      <h1 class="menu-title">WILDLANDS HUNT</h1>
+      <p class="menu-subtitle">
+        Explore 5 forest landmarks, fish from the Emerald Pond Dock, and hunt 8 wildlife species — deer, moose, bears, timber wolves, wild boars, red foxes, rabbits, eagles &amp; the Golden Stag!
+      </p>
+
+      <div id="join-fields" class="form-group">
+        <label for="player-name-input">Hunter Callsign</label>
+        <input
+          id="player-name-input"
+          type="text"
+          maxlength="18"
+          placeholder="Enter your name (e.g. TimberWolf)"
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="settings-row">
+        <div class="setting-item">
+          <label>Camera View</label>
+          <div class="seg-control">
+            <button type="button" id="cam-fp-btn" class="seg-btn active">First-Person</button>
+            <button type="button" id="cam-tp-btn" class="seg-btn">Third-Person</button>
+          </div>
+        </div>
+        <div class="setting-item">
+          <label for="sens-slider">Mouse Sensitivity: <span id="sens-val">1.0x</span></label>
+          <input id="sens-slider" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+        </div>
+      </div>
+
+      <button id="play-btn" type="button" class="primary-btn">Enter the Forest</button>
+
+      <div class="controls-grid">
+        <div><kbd>W A S D</kbd> Move • <kbd>Shift</kbd> Sprint</div>
+        <div><kbd>1–5</kbd> Rifle / Shotgun / Bow / .50 / Carbine</div>
+        <div><kbd>6</kbd> Fishing Rod (Cast at Emerald Pond!)</div>
+        <div><kbd>7 / B</kbd> Build Houses, Lodges &amp; Camps</div>
+        <div><kbd>E</kbd> Chop Pine Trees for Timber</div>
+        <div><kbd>RMB</kbd> Scope / Demolish • <kbd>Q</kbd> Deer Call</div>
+        <div><kbd>R</kbd> Reload / Rotate • <kbd>V</kbd> 1P / 3P View</div>
+        <div><kbd>Enter</kbd> Chat • <kbd>T</kbd> Hide Chat</div>
+      </div>
+
+      <div id="connection-status" class="conn-status">Connecting to server...</div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/terrain.js"></script>
+  <script type="module" src="/game.js"></script>
+</body>
+</html>

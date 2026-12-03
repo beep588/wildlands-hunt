@@ -1,0 +1,17 @@
+{
+  "name": "wildlands-hunt",
+  "version": "1.0.0",
+  "description": "3D open-world multiplayer hunting game built with Three.js, Node.js, and Socket.io",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "three": "^0.172.0"
+  }
+}

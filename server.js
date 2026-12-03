@@ -1,0 +1,1153 @@
+const path = require('path');
+const http = require('http');
+const express = require('express');
+const { Server } = require('socket.io');
+const terrain = require('./public/terrain.js');
+
+const PORT = process.env.PORT || 3000;
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: '*', methods: ['GET', 'POST'] }
+});
+
+// Embed-friendly headers (Google Sites / external iframes)
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.removeHeader('X-Frame-Options');
+  next();
+});
+
+app.get('/healthz', (req, res) => res.status(200).send('ok'));
+
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three', 'build')));
+
+const worldObjects = terrain.generateWorldObjects();
+
+// Population targets across all 8 wildlife species
+const CAPS = {
+  deer: 12,
+  rabbit: 15,
+  bear: 5,
+  wolf: 6,
+  boar: 7,
+  moose: 4,
+  fox: 8,
+  eagle: 5
+};
+
+const TICK_RATE = 20;
+const TICK_DT = 1 / TICK_RATE;
+const DAY_DURATION_SECONDS = 1200; // 20-minute slow day cycle
+const START_DAY_TIME = 0.44; // ~10:35 AM bright sunny day
+
+const PLAYER_COLORS = [
+  '#f59e0b', '#ef4444', '#3b82f6', '#10b981',
+  '#ec4899', '#8b5cf6', '#06b6d4', '#f97316',
+  '#84cc16', '#eab308'
+];
+
+const FISH_TABLE = [
+  { name: 'Bluegill', minLb: 0.6, maxLb: 1.8, points: 55, rarity: 'common', color: '#93c5fd', weight: 32 },
+  { name: 'Rainbow Trout', minLb: 2.0, maxLb: 5.8, points: 110, rarity: 'uncommon', color: '#86efac', weight: 28 },
+  { name: 'Largemouth Bass', minLb: 4.2, maxLb: 10.2, points: 165, rarity: 'rare', color: '#4ade80', weight: 21 },
+  { name: 'Northern Pike', minLb: 8.5, maxLb: 19.0, points: 240, rarity: 'epic', color: '#c084fc', weight: 13 },
+  { name: 'Legendary Golden Koi', minLb: 12.0, maxLb: 22.5, points: 450, rarity: 'legendary', color: '#fde047', weight: 6 }
+];
+
+const players = new Map();
+const animals = new Map();
+const buildings = new Map();
+const fishingSessions = new Map(); // socketId -> { bobberX, bobberZ, state: 'waiting'|'bite', biteAt, expireAt }
+let nextAnimalId = 1;
+let nextBuildId = 1;
+let colorIdx = 0;
+let worldTime = START_DAY_TIME;
+
+const MAX_BUILDINGS = 280;
+const BUILD_TYPES = {
+  floor: { name: 'Wood Floor', cost: 5 },
+  wall: { name: 'Log Wall', cost: 6 },
+  window_wall: { name: 'Window Wall', cost: 8 },
+  door_wall: { name: 'Doorway Wall', cost: 8 },
+  roof: { name: 'Cabin Roof', cost: 10 },
+  stairs: { name: 'Wood Stairs', cost: 10 },
+  campfire: { name: 'Campfire', cost: 12 },
+  lantern: { name: 'Lantern Post', cost: 6 },
+  cabin_hut: { name: 'Little Cabin', cost: 40 },
+  hunting_lodge: { name: 'Grand Lodge', cost: 75 }
+};
+
+let activeEvent = null;
+let nextEventAt = Date.now() + 30000;
+
+function clamp(v, min, max) {
+  return v < min ? min : (v > max ? max : v);
+}
+
+function normalizeAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function sanitizeText(str, maxLen) {
+  return String(str || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLen);
+}
+
+function getLeaderboard() {
+  return Array.from(players.values())
+    .map(p => ({
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      score: p.score,
+      streak: p.streak
+    }))
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+}
+
+function broadcastChat(entry) {
+  io.emit('chatMessage', entry);
+}
+
+function pickRandomFish() {
+  const total = FISH_TABLE.reduce((s, f) => s + f.weight, 0);
+  let r = Math.random() * total;
+  for (const f of FISH_TABLE) {
+    r -= f.weight;
+    if (r <= 0) {
+      const lbs = +(f.minLb + Math.random() * (f.maxLb - f.minLb)).toFixed(1);
+      return { ...f, lbs };
+    }
+  }
+  return { ...FISH_TABLE[0], lbs: 1.0 };
+}
+
+function getRandomSpawnPoint(minDistFromCamp, maxDist, preferredCenter = null, preferredSpread = 55) {
+  for (let tries = 0; tries < 80; tries++) {
+    let x, z;
+    if (preferredCenter && tries < 40) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 14 + Math.random() * preferredSpread;
+      x = preferredCenter.x + Math.cos(a) * d;
+      z = preferredCenter.z + Math.sin(a) * d;
+      if (Math.hypot(x, z) > terrain.PLAYABLE_RADIUS - 14) continue;
+    } else {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = minDistFromCamp + Math.random() * (maxDist - minDistFromCamp);
+      x = Math.cos(angle) * dist;
+      z = Math.sin(angle) * dist;
+    }
+    if (terrain.isWater(x, z, 1.6)) continue;
+    if (terrain.getSlope(x, z) > 0.65) continue;
+
+    let nearPlayer = false;
+    for (const p of players.values()) {
+      if (Math.hypot(p.x - x, p.z - z) < 26) { nearPlayer = true; break; }
+    }
+    if (nearPlayer) continue;
+    return { x, y: terrain.getHeight(x, z), z };
+  }
+  return { x: -48, y: terrain.getHeight(-48, -42), z: -42 };
+}
+
+function getPlayerSpawnPoint() {
+  for (let tries = 0; tries < 40; tries++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 5 + Math.random() * 6.5;
+    const x = terrain.CAMP_CENTER.x + Math.cos(angle) * dist;
+    const z = terrain.CAMP_CENTER.z + Math.sin(angle) * dist;
+    if (!terrain.isWater(x, z, 1.0)) return { x, y: terrain.getHeight(x, z), z };
+  }
+  return { x: 0, y: terrain.getHeight(0, 0), z: 0 };
+}
+
+function spawnAnimal(species, opts = {}) {
+  const id = `a${nextAnimalId++}`;
+  const isGolden = !!opts.isGolden;
+
+  if (species === 'eagle') {
+    const orbitRadius = 35 + Math.random() * 88;
+    const orbitAngle = Math.random() * Math.PI * 2;
+    const centerX = (Math.random() - 0.5) * 110;
+    const centerZ = (Math.random() - 0.5) * 110;
+    const altitude = 28 + Math.random() * 20;
+    const animal = {
+      id, species: 'eagle', isBuck: false, isGolden: false,
+      variant: Math.floor(Math.random() * 2),
+      scale: 0.95 + Math.random() * 0.25,
+      x: centerX + Math.cos(orbitAngle) * orbitRadius,
+      y: altitude,
+      z: centerZ + Math.sin(orbitAngle) * orbitRadius,
+      yaw: orbitAngle + Math.PI / 2,
+      speed: 11, state: 'wander', hp: 35, maxHp: 35,
+      orbitCenterX: centerX, orbitCenterZ: centerZ,
+      orbitRadius, orbitAngle, orbitDir: Math.random() < 0.5 ? 1 : -1,
+      altitude, deadTimer: 0
+    };
+    animals.set(id, animal);
+    return animal;
+  }
+
+  // Habitat-flavored spawning around the 5 landmarks!
+  let prefCenter = null;
+  let prefSpread = 55;
+  if (isGolden) { prefCenter = worldObjects.ruins; prefSpread = 45; }
+  else if (species === 'wolf') { prefCenter = worldObjects.cabin; prefSpread = 52; }
+  else if (species === 'moose') { prefCenter = terrain.POND_CENTER; prefSpread = 62; }
+  else if (species === 'fox') { prefCenter = worldObjects.ruins; prefSpread = 65; }
+  else if (species === 'bear') { prefCenter = worldObjects.peak; prefSpread = 70; }
+
+  const minD = (species === 'bear' || species === 'wolf' || isGolden) ? 45 : 24;
+  const pos = getRandomSpawnPoint(minD, terrain.PLAYABLE_RADIUS - 16, prefCenter, prefSpread);
+
+  const hpTable = {
+    deer: isGolden ? 145 : 100,
+    rabbit: 30,
+    bear: 185,
+    wolf: 90,
+    boar: 110,
+    moose: 170,
+    fox: 55
+  };
+  const scaleTable = {
+    deer: isGolden ? 1.24 : (0.92 + Math.random() * 0.22),
+    rabbit: 0.88 + Math.random() * 0.28,
+    bear: 1.0 + Math.random() * 0.22,
+    wolf: 0.95 + Math.random() * 0.2,
+    boar: 0.92 + Math.random() * 0.22,
+    moose: 1.08 + Math.random() * 0.18,
+    fox: 0.9 + Math.random() * 0.22
+  };
+
+  const maxHp = hpTable[species] || 100;
+  const animal = {
+    id, species,
+    isBuck: isGolden || species === 'moose' ? true : (species === 'deer' ? Math.random() < 0.58 : false),
+    isGolden,
+    variant: Math.floor(Math.random() * 3),
+    scale: scaleTable[species] || 1.0,
+    x: pos.x, y: pos.y, z: pos.z,
+    yaw: Math.random() * Math.PI * 2,
+    speed: 0, state: 'idle',
+    hp: maxHp, maxHp,
+    stateTimer: 1 + Math.random() * 4,
+    fleeTimer: 0, fleeAngle: 0,
+    zigzagPhase: Math.random() * Math.PI * 2,
+    deadTimer: 0,
+    targetX: pos.x, targetZ: pos.z,
+    aggroTargetId: null, lastAttackAt: 0
+  };
+  animals.set(id, animal);
+  return animal;
+}
+
+function initWildlife() {
+  Object.entries(CAPS).forEach(([sp, count]) => {
+    for (let i = 0; i < count; i++) spawnAnimal(sp);
+  });
+  spawnAnimal('deer', { isGolden: true });
+}
+
+function pickWanderTarget(animal) {
+  const range = (animal.species === 'deer' || animal.species === 'moose' || animal.species === 'wolf') ? 46 : 28;
+  for (let i = 0; i < 16; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 10 + Math.random() * range;
+    const tx = animal.x + Math.cos(angle) * dist;
+    const tz = animal.z + Math.sin(angle) * dist;
+    if (Math.hypot(tx, tz) > terrain.PLAYABLE_RADIUS - 14) continue;
+    if (terrain.isWater(tx, tz, 1.3)) continue;
+    animal.targetX = tx;
+    animal.targetZ = tz;
+    return;
+  }
+  const toCenter = Math.atan2(-animal.z, -animal.x);
+  animal.targetX = animal.x + Math.cos(toCenter) * 18;
+  animal.targetZ = animal.z + Math.sin(toCenter) * 18;
+}
+
+function triggerFlee(animal, threatX, threatZ, duration) {
+  if (animal.state === 'dead' || animal.species === 'eagle') return;
+  const dx = animal.x - threatX;
+  const dz = animal.z - threatZ;
+  let awayAngle = Math.atan2(dx, dz);
+  if (dx === 0 && dz === 0) awayAngle = Math.random() * Math.PI * 2;
+  awayAngle += (Math.random() - 0.5) * 0.55;
+  animal.state = 'flee';
+  animal.fleeAngle = awayAngle;
+  animal.fleeTimer = Math.max(animal.fleeTimer, duration);
+  animal.stateTimer = animal.fleeTimer;
+}
+
+function triggerPredatorCharge(animal, targetPlayerId, duration = 9) {
+  if (animal.state === 'dead') return;
+  animal.state = 'charge';
+  animal.aggroTargetId = targetPlayerId;
+  animal.stateTimer = duration;
+  io.emit('predatorAlert', { id: animal.id, species: animal.species, x: animal.x, y: animal.y, z: animal.z });
+}
+
+function alertWildlifeFromGunshot(gx, gz, shooterId, radiusMult = 1.0) {
+  if (radiusMult <= 0.05) return;
+  for (const animal of animals.values()) {
+    if (animal.state === 'dead' || animal.species === 'eagle') continue;
+    const dist = Math.hypot(animal.x - gx, animal.z - gz);
+    if (animal.species === 'bear' || animal.species === 'wolf') {
+      if (dist <= 44 * radiusMult && shooterId) {
+        triggerPredatorCharge(animal, shooterId, 9);
+      }
+      continue;
+    }
+    const hearRadius = (animal.species === 'deer' || animal.species === 'moose' ? 96 : 72) * radiusMult;
+    if (dist <= hearRadius) {
+      triggerFlee(animal, gx, gz, 5.5 + Math.random() * 4.0);
+    }
+  }
+}
+
+function stepEvents(now) {
+  if (activeEvent && now >= activeEvent.endsAt) {
+    broadcastChat({
+      id: `evt_end_${now}`, system: true, name: 'Event', color: '#94a3b8',
+      text: `${activeEvent.title} has ended!`, timestamp: now
+    });
+    activeEvent = null;
+    io.emit('forestEvent', null);
+    nextEventAt = now + 45000 + Math.random() * 25000;
+  } else if (!activeEvent && players.size > 0 && now >= nextEventAt) {
+    const pool = [
+      { type: 'fishing_frenzy', title: 'FISHING FRENZY — 2x Fish Points at Emerald Pond!', species: 'fish', multiplier: 2, dur: 55000 },
+      { type: 'wolf_bounty', title: 'WOLF PACK BOUNTY — 2x Wolf Points near Cabin!', species: 'wolf', multiplier: 2, dur: 50000 },
+      { type: 'bear_bounty', title: 'GRIZZLY BOUNTY — 2x Bear Points!', species: 'bear', multiplier: 2, dur: 50000 },
+      { type: 'sky_hunter', title: 'SKY SHARPSHOOTER — 2x Eagle Points!', species: 'eagle', multiplier: 2, dur: 45000 },
+      { type: 'rabbit_rush', title: 'SMALL GAME RUSH — 2x Rabbit & Fox Points!', species: 'rabbit', multiplier: 2, dur: 45000 }
+    ];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    activeEvent = { type: pick.type, title: pick.title, species: pick.species, multiplier: pick.multiplier, endsAt: now + pick.dur };
+    io.emit('forestEvent', activeEvent);
+    broadcastChat({
+      id: `evt_start_${now}`, system: true, name: 'Bounty', color: '#fbbf24',
+      text: activeEvent.title, timestamp: now
+    });
+  }
+}
+
+function stepFishing(now) {
+  for (const [socketId, sess] of fishingSessions.entries()) {
+    const sock = io.sockets.sockets.get(socketId);
+    const player = players.get(socketId);
+    if (!sock || !player) {
+      fishingSessions.delete(socketId);
+      continue;
+    }
+    // Cancel if player walked away from water
+    if (Math.hypot(player.x - sess.bobberX, player.z - sess.bobberZ) > 26 || player.weapon !== 'fishing_rod') {
+      fishingSessions.delete(socketId);
+      io.emit('playerFishing', { playerId: socketId, active: false });
+      continue;
+    }
+    if (sess.state === 'waiting' && now >= sess.biteAt) {
+      sess.state = 'bite';
+      sess.expireAt = now + 3100;
+      sock.emit('fishBite', { durationMs: 3100 });
+      io.emit('playerFishing', { playerId: socketId, active: true, x: sess.bobberX, z: sess.bobberZ, biting: true });
+    } else if (sess.state === 'bite' && now >= sess.expireAt) {
+      // Missed the bite, keep line in water and schedule next bite!
+      sess.state = 'waiting';
+      sess.biteAt = now + 3000 + Math.random() * 4200;
+      sock.emit('fishMissed', { reason: 'Too slow! Fish got off the hook — waiting for another bite...' });
+      io.emit('playerFishing', { playerId: socketId, active: true, x: sess.bobberX, z: sess.bobberZ, biting: false });
+    }
+  }
+}
+
+function stepWildlife(dt) {
+  const counts = { deer: 0, golden: 0, rabbit: 0, bear: 0, wolf: 0, boar: 0, moose: 0, fox: 0, eagle: 0 };
+  const now = Date.now();
+
+  for (const [id, animal] of animals.entries()) {
+    if (animal.state === 'dead') {
+      animal.deadTimer -= dt;
+      animal.speed = 0;
+      if (animal.species === 'eagle') {
+        const gY = terrain.getHeight(animal.x, animal.z);
+        if (animal.y > gY + 0.3) animal.y = Math.max(gY + 0.2, animal.y - 20 * dt);
+      }
+      if (animal.deadTimer <= 0) {
+        animals.delete(id);
+        io.emit('animalRemoved', { id });
+      }
+      continue;
+    }
+
+    if (animal.species === 'deer' && animal.isGolden) counts.golden++;
+    else if (counts[animal.species] !== undefined) counts[animal.species]++;
+
+    if (animal.species === 'eagle') {
+      const angSpeed = (animal.speed / Math.max(20, animal.orbitRadius)) * animal.orbitDir;
+      animal.orbitAngle += angSpeed * dt;
+      const nx = animal.orbitCenterX + Math.cos(animal.orbitAngle) * animal.orbitRadius;
+      const nz = animal.orbitCenterZ + Math.sin(animal.orbitAngle) * animal.orbitRadius;
+      animal.yaw = Math.atan2(nx - animal.x, nz - animal.z);
+      animal.x = nx;
+      animal.z = nz;
+      animal.y = animal.altitude + Math.sin(animal.orbitAngle * 2.5) * 3.5;
+      continue;
+    }
+
+    const isPredator = animal.species === 'bear' || animal.species === 'wolf' || animal.species === 'boar';
+    const isDeerLike = animal.species === 'deer' || animal.species === 'moose';
+
+    // Aggressive charge AI (Bears, Wolves, Boars)
+    if (isPredator && animal.state === 'charge') {
+      animal.stateTimer -= dt;
+      const target = players.get(animal.aggroTargetId);
+      if (!target || animal.stateTimer <= 0 || Math.hypot(target.x - animal.x, target.z - animal.z) > 78) {
+        animal.state = 'wander';
+        animal.aggroTargetId = null;
+        pickWanderTarget(animal);
+      } else {
+        const dx = target.x - animal.x;
+        const dz = target.z - animal.z;
+        const dist = Math.hypot(dx, dz);
+        const desiredYaw = Math.atan2(dx, dz);
+        animal.yaw = normalizeAngle(animal.yaw + normalizeAngle(desiredYaw - animal.yaw) * Math.min(1, dt * 7.5));
+        const chargeSpd = animal.species === 'wolf' ? 11.2 : (animal.species === 'boar' ? 10.2 : 9.4);
+        animal.speed = chargeSpd * animal.scale;
+
+        if (dist > 1.9) {
+          const nx = animal.x + Math.sin(animal.yaw) * animal.speed * dt;
+          const nz = animal.z + Math.cos(animal.yaw) * animal.speed * dt;
+          if (!terrain.isWater(nx, nz, 0.35) && Math.hypot(nx, nz) < terrain.PLAYABLE_RADIUS - 4) {
+            animal.x = nx;
+            animal.z = nz;
+          }
+        }
+
+        const atkDist = animal.species === 'bear' ? 2.65 : 2.15;
+        if (dist <= atkDist && Math.abs(target.y - animal.y) < 2.2 && now - animal.lastAttackAt > 1350) {
+          animal.lastAttackAt = now;
+          const dmg = animal.species === 'bear' ? 35 : (animal.species === 'wolf' ? 22 : 20);
+          target.hp = Math.max(0, target.hp - dmg);
+          target.lastDamagedAt = now;
+          const knockX = dist > 0.01 ? dx / dist : 1;
+          const knockZ = dist > 0.01 ? dz / dist : 0;
+          const sourceLabel = animal.species === 'bear' ? 'Grizzly Bear' : (animal.species === 'wolf' ? 'Timber Wolf' : 'Wild Boar');
+
+          const sock = io.sockets.sockets.get(target.id);
+          if (sock) {
+            sock.emit('playerDamaged', { hp: target.hp, damage: dmg, knockX, knockZ, source: sourceLabel });
+          }
+
+          if (target.hp <= 0) {
+            target.hp = 100;
+            target.streak = 0;
+            const sp = getPlayerSpawnPoint();
+            target.x = sp.x; target.y = sp.y; target.z = sp.z;
+            if (sock) sock.emit('playerRespawn', { x: sp.x, y: sp.y, z: sp.z, hp: 100 });
+            broadcastChat({
+              id: `maul_${now}`, system: true, name: 'Wildlands', color: '#f87171',
+              text: `${target.name} was chased back to camp by a ${sourceLabel}!`, timestamp: now
+            });
+            animal.state = 'wander';
+            animal.aggroTargetId = null;
+            pickWanderTarget(animal);
+          }
+        }
+      }
+      animal.y = terrain.getHeight(animal.x, animal.z);
+      continue;
+    }
+
+    // Proximity checks
+    let closestThreat = null;
+    let closestDist = Infinity;
+    let panicThreat = false;
+
+    for (const p of players.values()) {
+      const dist = Math.hypot(animal.x - p.x, animal.z - p.z);
+      const detectRadius = isPredator
+        ? (p.state === 'run' ? 26 : 19)
+        : p.state === 'run' ? (isDeerLike ? 34 : 26)
+          : p.crouching ? (isDeerLike ? 11 : 9)
+            : p.state === 'walk' ? (isDeerLike ? 21 : 16)
+              : (isDeerLike ? 14 : 11);
+
+      if (dist < detectRadius && dist < closestDist) {
+        closestDist = dist;
+        closestThreat = p;
+        if (dist < detectRadius * 0.62 || p.state === 'run') panicThreat = true;
+      }
+    }
+
+    if (closestThreat) {
+      if (isPredator) {
+        const aggroRange = animal.species === 'boar' ? 11 : 17;
+        if (closestDist < aggroRange) {
+          triggerPredatorCharge(animal, closestThreat.id, animal.species === 'boar' ? 5.5 : 9.5);
+        } else {
+          animal.state = 'alert';
+          animal.stateTimer = 1.6;
+          const lookYaw = Math.atan2(closestThreat.x - animal.x, closestThreat.z - animal.z);
+          animal.yaw = normalizeAngle(animal.yaw + normalizeAngle(lookYaw - animal.yaw) * Math.min(1, dt * 6));
+          animal.speed = 0;
+        }
+      } else if (panicThreat) {
+        triggerFlee(animal, closestThreat.x, closestThreat.z, 5.5 + Math.random() * 3.0);
+      } else if (animal.state !== 'flee' && animal.state !== 'curious') {
+        if (animal.state !== 'alert') {
+          animal.state = 'alert';
+          animal.stateTimer = 1.5 + Math.random() * 1.0;
+        } else {
+          animal.stateTimer -= dt;
+          if (animal.stateTimer <= 0) triggerFlee(animal, closestThreat.x, closestThreat.z, 5.0 + Math.random() * 2.5);
+        }
+        const lookYaw = Math.atan2(closestThreat.x - animal.x, closestThreat.z - animal.z);
+        animal.yaw = normalizeAngle(animal.yaw + normalizeAngle(lookYaw - animal.yaw) * Math.min(1, dt * 6));
+        animal.speed = 0;
+      }
+    } else if (animal.state === 'alert') {
+      animal.stateTimer -= dt;
+      if (animal.stateTimer <= 0) {
+        animal.state = 'wander';
+        pickWanderTarget(animal);
+        animal.stateTimer = 5 + Math.random() * 6;
+      }
+    }
+
+    if (animal.state === 'curious') {
+      animal.stateTimer -= dt;
+      const dx = animal.targetX - animal.x;
+      const dz = animal.targetZ - animal.z;
+      if (Math.hypot(dx, dz) < 8 || animal.stateTimer <= 0) {
+        animal.state = 'alert';
+        animal.stateTimer = 2.5;
+        animal.speed = 0;
+      } else {
+        const desiredYaw = Math.atan2(dx, dz);
+        animal.yaw = normalizeAngle(animal.yaw + normalizeAngle(desiredYaw - animal.yaw) * Math.min(1, dt * 5));
+        animal.speed = 3.2 * animal.scale;
+        const nx = animal.x + Math.sin(animal.yaw) * animal.speed * dt;
+        const nz = animal.z + Math.cos(animal.yaw) * animal.speed * dt;
+        if (!terrain.isWater(nx, nz, 0.8)) { animal.x = nx; animal.z = nz; }
+      }
+    } else if (animal.state === 'flee') {
+      animal.fleeTimer -= dt;
+      const fleeSpeeds = { deer: animal.isGolden ? 13.8 : 12.2, moose: 10.6, fox: 11.8, rabbit: 8.8, boar: 9.8, wolf: 12.0, bear: 9.5 };
+      animal.speed = (fleeSpeeds[animal.species] || 10) * animal.scale;
+
+      if (Math.hypot(animal.x, animal.z) > terrain.PLAYABLE_RADIUS - 16) {
+        const inward = Math.atan2(-animal.x, -animal.z);
+        animal.fleeAngle = normalizeAngle(animal.fleeAngle + normalizeAngle(inward - animal.fleeAngle) * Math.min(1, dt * 4.5));
+      }
+
+      let desiredYaw = animal.fleeAngle;
+      if (animal.species === 'rabbit' || animal.species === 'fox') {
+        animal.zigzagPhase += dt * 5.2;
+        desiredYaw += Math.sin(animal.zigzagPhase) * 0.42;
+      }
+
+      const probeX = animal.x + Math.sin(desiredYaw) * 5.5;
+      const probeZ = animal.z + Math.cos(desiredYaw) * 5.5;
+      if (terrain.isWater(probeX, probeZ, 1.0)) {
+        animal.fleeAngle = normalizeAngle(animal.fleeAngle + 1.15);
+        desiredYaw = animal.fleeAngle;
+      }
+
+      animal.yaw = normalizeAngle(animal.yaw + normalizeAngle(desiredYaw - animal.yaw) * Math.min(1, dt * 8));
+      const nx = animal.x + Math.sin(animal.yaw) * animal.speed * dt;
+      const nz = animal.z + Math.cos(animal.yaw) * animal.speed * dt;
+      if (!terrain.isWater(nx, nz, 0.45) && Math.hypot(nx, nz) < terrain.PLAYABLE_RADIUS - 4) {
+        animal.x = nx; animal.z = nz;
+      } else {
+        animal.fleeAngle = normalizeAngle(animal.fleeAngle + 1.5);
+      }
+
+      if (animal.fleeTimer <= 0) {
+        animal.state = 'idle';
+        animal.stateTimer = 2 + Math.random() * 3;
+        animal.speed = 0;
+      }
+    } else if (animal.state === 'wander') {
+      const dx = animal.targetX - animal.x;
+      const dz = animal.targetZ - animal.z;
+      animal.stateTimer -= dt;
+      if (Math.hypot(dx, dz) < 2.2 || animal.stateTimer <= 0) {
+        animal.state = 'idle';
+        animal.stateTimer = 2.0 + Math.random() * 4.5;
+        animal.speed = 0;
+      } else {
+        const desiredYaw = Math.atan2(dx, dz);
+        animal.yaw = normalizeAngle(animal.yaw + normalizeAngle(desiredYaw - animal.yaw) * Math.min(1, dt * 4.5));
+        const walkSpd = animal.species === 'wolf' ? 3.5 : (animal.species === 'fox' ? 3.2 : 2.5);
+        animal.speed = walkSpd * animal.scale;
+        const nx = animal.x + Math.sin(animal.yaw) * animal.speed * dt;
+        const nz = animal.z + Math.cos(animal.yaw) * animal.speed * dt;
+        if (!terrain.isWater(nx, nz, 0.8) && Math.hypot(nx, nz) < terrain.PLAYABLE_RADIUS - 6) {
+          animal.x = nx; animal.z = nz;
+        } else {
+          pickWanderTarget(animal);
+        }
+      }
+    } else if (animal.state === 'idle') {
+      animal.speed = 0;
+      animal.stateTimer -= dt;
+      if (animal.stateTimer <= 0) {
+        animal.state = 'wander';
+        pickWanderTarget(animal);
+        animal.stateTimer = 5 + Math.random() * 8;
+      }
+    }
+
+    for (let i = 0; i < worldObjects.trees.length; i++) {
+      const t = worldObjects.trees[i];
+      const dx = animal.x - t.x;
+      const dz = animal.z - t.z;
+      const minD = t.radius + (animal.species === 'bear' || animal.species === 'moose' ? 1.2 : 0.8);
+      const d2 = dx * dx + dz * dz;
+      if (d2 < minD * minD && d2 > 0.0001) {
+        const d = Math.sqrt(d2);
+        animal.x = t.x + (dx / d) * minD;
+        animal.z = t.z + (dz / d) * minD;
+      }
+    }
+
+    animal.y = terrain.getHeight(animal.x, animal.z);
+  }
+
+  for (const p of players.values()) {
+    if (p.hp < 100 && now - p.lastDamagedAt > 5000) p.hp = Math.min(100, p.hp + 12 * dt);
+    if (p.hp < 100) {
+      // Built campfires provide cozy healing warmth!
+      for (const b of buildings.values()) {
+        if (b.type === 'campfire' && Math.hypot(p.x - b.x, p.z - b.z) < 7.5) {
+          p.hp = Math.min(100, p.hp + 10 * dt);
+          break;
+        }
+      }
+    }
+    if (p.streak > 0 && now - p.lastKillAt > 28000) p.streak = 0;
+  }
+
+  // Replenish each species
+  for (const [sp, cap] of Object.entries(CAPS)) {
+    if (counts[sp] < cap && Math.random() < dt * 0.25) {
+      io.emit('animalSpawned', serializeAnimalFull(spawnAnimal(sp)));
+    }
+  }
+  if (counts.golden < 1 && Math.random() < dt * 0.045) {
+    const stag = spawnAnimal('deer', { isGolden: true });
+    io.emit('animalSpawned', serializeAnimalFull(stag));
+    broadcastChat({
+      id: `stag_${now}`, system: true, name: 'LEGENDARY', color: '#fde047',
+      text: 'A Legendary Golden Stag appeared near Whispering Stone Ruins! (+500 pts)', timestamp: now
+    });
+  }
+}
+
+function serializeAnimalFull(a) {
+  return {
+    id: a.id, species: a.species, isBuck: a.isBuck, isGolden: !!a.isGolden,
+    variant: a.variant, scale: +a.scale.toFixed(2),
+    x: +a.x.toFixed(2), y: +a.y.toFixed(2), z: +a.z.toFixed(2),
+    yaw: +a.yaw.toFixed(2), speed: +a.speed.toFixed(2),
+    state: a.state, hp: a.hp, maxHp: a.maxHp
+  };
+}
+
+function serializePlayer(p) {
+  return {
+    id: p.id, name: p.name, color: p.color,
+    x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2),
+    yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3),
+    state: p.state, aiming: !!p.aiming, crouching: !!p.crouching,
+    weapon: p.weapon || 'rifle', hp: Math.round(p.hp),
+    wood: Math.round(p.wood || 0),
+    score: p.score, streak: p.streak
+  };
+}
+
+function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPower) {
+  const sp = hitAnimal.species;
+  const shotDistance = Math.round(Math.hypot(player.x - hitAnimal.x, player.z - hitAnimal.z));
+
+  let damage = 65;
+  if (weapon === 'rifle') damage = isHeadshot ? 115 : 65;
+  else if (weapon === 'sniper') damage = isHeadshot ? 210 : 130;
+  else if (weapon === 'repeater') damage = isHeadshot ? 95 : 50;
+  else if (weapon === 'shotgun') {
+    const falloff = clamp(1.15 - shotDistance / 46, 0.25, 1.0);
+    damage = Math.round((isHeadshot ? 135 : 95) * falloff);
+  } else if (weapon === 'bow') {
+    const pwr = clamp(Number(drawPower) || 0.7, 0.35, 1.0);
+    damage = Math.round((isHeadshot ? 145 : 88) * pwr);
+  }
+
+  hitAnimal.hp -= damage;
+
+  if (hitAnimal.hp <= 0) {
+    hitAnimal.hp = 0;
+    hitAnimal.state = 'dead';
+    hitAnimal.deadTimer = 5.0;
+    hitAnimal.speed = 0;
+
+    const now = Date.now();
+    player.streak = (now - player.lastKillAt <= 28000) ? Math.min(5, player.streak + 1) : 1;
+    player.lastKillAt = now;
+
+    const baseTable = {
+      deer: hitAnimal.isGolden ? 500 : 150,
+      rabbit: 75,
+      fox: 140,
+      boar: 175,
+      wolf: 220,
+      eagle: 250,
+      bear: 300,
+      moose: 340
+    };
+    let basePoints = baseTable[sp] || 100;
+    const bonuses = [];
+
+    if (isHeadshot && sp !== 'rabbit' && sp !== 'eagle') {
+      basePoints += 50;
+      bonuses.push('Headshot');
+    }
+    if (sp === 'eagle') bonuses.push('Sky Shot');
+    if (weapon === 'bow') { basePoints += 40; bonuses.push('Silent Bow'); }
+    if ((sp === 'deer' || sp === 'moose' || sp === 'bear') && shotDistance >= 65) {
+      basePoints += 50; bonuses.push('Long Shot');
+    } else if (sp !== 'eagle' && shotDistance >= 45 && (sp === 'rabbit' || sp === 'fox' || sp === 'wolf')) {
+      basePoints += 45; bonuses.push('Long Shot');
+    }
+
+    if (activeEvent && (activeEvent.species === sp || (activeEvent.species === 'rabbit' && sp === 'fox'))) {
+      basePoints = Math.round(basePoints * activeEvent.multiplier);
+      bonuses.push('2x Bounty');
+    }
+
+    const streakMult = player.streak >= 2 ? 1 + (player.streak - 1) * 0.25 : 1;
+    const points = Math.round(basePoints * streakMult);
+    if (player.streak >= 2) bonuses.push(`${streakMult.toFixed(2).replace(/\.00$/, '')}x Streak`);
+
+    player.score += points;
+    player.wood = Math.min(2000, (player.wood || 0) + 30);
+    socket.emit('woodUpdate', { wood: player.wood });
+
+    io.emit('animalKilled', {
+      animalId: hitAnimal.id, species: sp, isBuck: hitAnimal.isBuck, isGolden: !!hitAnimal.isGolden,
+      killerId: player.id, killerName: player.name, killerColor: player.color,
+      points, streak: player.streak, distance: shotDistance, isHeadshot, bonuses,
+      x: hitAnimal.x, y: hitAnimal.y, z: hitAnimal.z
+    });
+    io.emit('leaderboard', getLeaderboard());
+
+    if (hitAnimal.isGolden || sp === 'moose' || sp === 'bear' || sp === 'eagle' || shotDistance >= 75) {
+      const labels = {
+        deer: hitAnimal.isGolden ? 'LEGENDARY GOLDEN STAG' : (hitAnimal.isBuck ? 'Buck' : 'Deer'),
+        moose: 'Giant Moose', bear: 'Grizzly Bear', wolf: 'Timber Wolf',
+        boar: 'Wild Boar', fox: 'Red Fox', eagle: 'Soaring Eagle', rabbit: 'Rabbit'
+      };
+      broadcastChat({
+        id: `kill_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        system: true,
+        name: hitAnimal.isGolden ? 'LEGENDARY' : 'Trophy',
+        color: hitAnimal.isGolden ? '#fde047' : '#fbbf24',
+        text: `${player.name} hunted a ${labels[sp]} from ${shotDistance}m! (+${points} pts)`,
+        timestamp: now
+      });
+    }
+  } else {
+    if (sp === 'bear' || sp === 'wolf' || sp === 'boar') {
+      triggerPredatorCharge(hitAnimal, player.id, sp === 'boar' ? 7 : 12);
+    } else {
+      triggerFlee(hitAnimal, player.x, player.z, 9.0);
+    }
+    socket.emit('animalHit', {
+      animalId: hitAnimal.id, species: sp, hp: hitAnimal.hp, maxHp: hitAnimal.maxHp, distance: shotDistance
+    });
+  }
+}
+
+initWildlife();
+
+io.on('connection', (socket) => {
+  socket.on('join', (payload) => {
+    // Always start fresh sessions in bright sunny daytime!
+    if (players.size === 0) {
+      worldTime = START_DAY_TIME;
+    }
+    const rawName = payload && payload.name ? sanitizeText(payload.name, 18) : '';
+    const name = rawName || `Hunter_${Math.floor(100 + Math.random() * 900)}`;
+    const spawn = getPlayerSpawnPoint();
+    const color = PLAYER_COLORS[colorIdx++ % PLAYER_COLORS.length];
+
+    const player = {
+      id: socket.id, name, color,
+      x: spawn.x, y: spawn.y, z: spawn.z,
+      yaw: Math.atan2(terrain.POND_CENTER.x - spawn.x, terrain.POND_CENTER.z - spawn.z),
+      pitch: 0, state: 'idle', aiming: false, crouching: false,
+      weapon: 'rifle', hp: 100, wood: 450, score: 0, streak: 0,
+      lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0
+    };
+    players.set(socket.id, player);
+
+    socket.emit('worldInit', {
+      selfId: socket.id,
+      self: serializePlayer(player),
+      players: Array.from(players.values()).map(serializePlayer),
+      animals: Array.from(animals.values()).map(serializeAnimalFull),
+      buildings: Array.from(buildings.values()),
+      leaderboard: getLeaderboard(),
+      worldTime,
+      activeEvent
+    });
+
+    socket.broadcast.emit('playerJoined', serializePlayer(player));
+    io.emit('leaderboard', getLeaderboard());
+
+    broadcastChat({
+      id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      system: true, name: 'Wildlands', color: '#a3e635',
+      text: `${player.name} entered the forest.`, timestamp: Date.now()
+    });
+  });
+
+  socket.on('playerMove', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+
+    const x = clamp(Number(data.x) || 0, -terrain.PLAYABLE_RADIUS, terrain.PLAYABLE_RADIUS);
+    const z = clamp(Number(data.z) || 0, -terrain.PLAYABLE_RADIUS, terrain.PLAYABLE_RADIUS);
+    const groundY = terrain.getHeight(x, z);
+    player.x = x;
+    player.z = z;
+    player.y = clamp(Number(data.y) || groundY, groundY - 0.5, groundY + 24);
+    player.yaw = Number(data.yaw) || 0;
+    player.pitch = clamp(Number(data.pitch) || 0, -1.5, 1.5);
+    player.state = ['idle', 'walk', 'run', 'jump'].includes(data.state) ? data.state : 'idle';
+    player.aiming = !!data.aiming;
+    player.crouching = !!data.crouching;
+    if (['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer'].includes(data.weapon)) {
+      player.weapon = data.weapon;
+    }
+  });
+
+  socket.on('deerCall', () => {
+    const player = players.get(socket.id);
+    if (!player) return;
+    const now = Date.now();
+    if (now - player.lastCallAt < 4500) return;
+    player.lastCallAt = now;
+
+    let lured = 0;
+    for (const animal of animals.values()) {
+      if (animal.state === 'dead' || (animal.species !== 'deer' && animal.species !== 'moose')) continue;
+      const dist = Math.hypot(animal.x - player.x, animal.z - player.z);
+      if (dist <= 95 && dist > 12) {
+        animal.state = 'curious';
+        animal.targetX = player.x + (Math.random() - 0.5) * 14;
+        animal.targetZ = player.z + (Math.random() - 0.5) * 14;
+        animal.stateTimer = 8.5;
+        animal.fleeTimer = 0;
+        lured++;
+      }
+    }
+    io.emit('deerCallSound', { callerId: player.id, x: player.x, y: player.y, z: player.z, lured });
+  });
+
+  // Fishing Events
+  socket.on('fishCast', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+    const bx = Number(data.x);
+    const bz = Number(data.z);
+    if (!Number.isFinite(bx) || !Number.isFinite(bz)) return;
+    if (!terrain.isWater(bx, bz, 0.35) || Math.hypot(player.x - bx, player.z - bz) > 25) {
+      socket.emit('fishMissed', { reason: 'Cast into Emerald Pond water (stand near the shore or Fishing Dock)!' });
+      return;
+    }
+    const now = Date.now();
+    fishingSessions.set(socket.id, {
+      bobberX: bx,
+      bobberZ: bz,
+      state: 'waiting',
+      biteAt: now + 2600 + Math.random() * 4200,
+      expireAt: 0
+    });
+    io.emit('playerFishing', { playerId: socket.id, active: true, x: bx, z: bz, biting: false });
+  });
+
+  socket.on('fishReel', () => {
+    const player = players.get(socket.id);
+    const sess = fishingSessions.get(socket.id);
+    if (!player || !sess) return;
+
+    const now = Date.now();
+    if (sess.state === 'bite' && now <= sess.expireAt) {
+      fishingSessions.delete(socket.id);
+      io.emit('playerFishing', { playerId: socket.id, active: false });
+
+      const fish = pickRandomFish();
+      let points = fish.points;
+      const bonuses = [];
+      if (activeEvent && activeEvent.species === 'fish') {
+        points = Math.round(points * activeEvent.multiplier);
+        bonuses.push('2x Frenzy');
+      }
+      player.score += points;
+      player.wood = Math.min(2000, (player.wood || 0) + 20);
+      socket.emit('woodUpdate', { wood: player.wood });
+
+      io.emit('fishCaught', {
+        anglerId: player.id,
+        anglerName: player.name,
+        anglerColor: player.color,
+        fishName: fish.name,
+        lbs: fish.lbs,
+        rarity: fish.rarity,
+        color: fish.color,
+        points,
+        bonuses
+      });
+      io.emit('leaderboard', getLeaderboard());
+
+      if (fish.rarity === 'epic' || fish.rarity === 'legendary') {
+        broadcastChat({
+          id: `fish_${now}`, system: true,
+          name: fish.rarity === 'legendary' ? 'LEGENDARY CATCH' : 'Angler',
+          color: fish.color,
+          text: `${player.name} reeled in a ${fish.lbs} lb ${fish.name}! (+${points} pts)`,
+          timestamp: now
+        });
+      }
+    } else {
+      fishingSessions.delete(socket.id);
+      io.emit('playerFishing', { playerId: socket.id, active: false });
+      socket.emit('fishMissed', { reason: 'Reeled in too early — wait for the bobber to plunge!' });
+    }
+  });
+
+  socket.on('fishCancel', () => {
+    if (fishingSessions.has(socket.id)) {
+      fishingSessions.delete(socket.id);
+      io.emit('playerFishing', { playerId: socket.id, active: false });
+    }
+  });
+
+  // Building System Events (Houses, Lodges, Modular Pieces & Wood Chopping)
+  socket.on('chopTree', () => {
+    const player = players.get(socket.id);
+    if (!player) return;
+    const now = Date.now();
+    if (now - player.lastChopAt < 1100) return;
+
+    let nearTree = false;
+    for (let i = 0; i < worldObjects.trees.length; i++) {
+      const tr = worldObjects.trees[i];
+      if (Math.hypot(player.x - tr.x, player.z - tr.z) <= 5.5) {
+        nearTree = true;
+        break;
+      }
+    }
+    if (!nearTree) {
+      socket.emit('buildFeedback', { ok: false, message: 'Stand close to a pine tree and press E to chop timber!' });
+      return;
+    }
+    player.lastChopAt = now;
+    player.wood = Math.min(2000, (player.wood || 0) + 25);
+    socket.emit('woodUpdate', { wood: player.wood, gained: 25 });
+  });
+
+  socket.on('buildPlace', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+
+    const spec = BUILD_TYPES[data.type];
+    if (!spec) return;
+
+    if (buildings.size >= MAX_BUILDINGS) {
+      socket.emit('buildFeedback', { ok: false, message: 'World building limit reached! Right-click old pieces to demolish.' });
+      return;
+    }
+    if ((player.wood || 0) < spec.cost) {
+      socket.emit('buildFeedback', { ok: false, message: `Need ${spec.cost} Wood! Press E near a pine tree to chop timber.` });
+      return;
+    }
+
+    const x = clamp(Number(data.x) || 0, -terrain.PLAYABLE_RADIUS + 6, terrain.PLAYABLE_RADIUS - 6);
+    const z = clamp(Number(data.z) || 0, -terrain.PLAYABLE_RADIUS + 6, terrain.PLAYABLE_RADIUS - 6);
+    if (Math.hypot(player.x - x, player.z - z) > 28) return;
+
+    const groundY = terrain.getHeight(x, z);
+    if (groundY < terrain.WATER_LEVEL - 0.5 && data.type !== 'floor' && data.type !== 'lantern') {
+      socket.emit('buildFeedback', { ok: false, message: 'Cannot build that in deep pond water (use Wood Floors for piers)!' });
+      return;
+    }
+
+    const y = clamp(Number(data.y), groundY - 0.5, groundY + 26);
+    const rotY = Number(data.rotY) || 0;
+
+    player.wood -= spec.cost;
+    const item = {
+      id: `b${nextBuildId++}`,
+      type: data.type,
+      x: +x.toFixed(2),
+      y: +y.toFixed(2),
+      z: +z.toFixed(2),
+      rotY: +rotY.toFixed(3),
+      ownerId: player.id,
+      ownerName: player.name,
+      color: player.color
+    };
+
+    buildings.set(item.id, item);
+    io.emit('buildPlaced', item);
+    socket.emit('woodUpdate', { wood: player.wood });
+
+    if (data.type === 'cabin_hut' || data.type === 'hunting_lodge') {
+      broadcastChat({
+        id: `bld_${Date.now()}`,
+        system: true,
+        name: 'Builder',
+        color: player.color,
+        text: `${player.name} built a ${spec.name}!`,
+        timestamp: Date.now()
+      });
+    }
+  });
+
+  socket.on('buildRemove', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data || !data.id) return;
+    const item = buildings.get(data.id);
+    if (!item) return;
+    if (Math.hypot(player.x - item.x, player.z - item.z) > 28) return;
+
+    buildings.delete(item.id);
+    const spec = BUILD_TYPES[item.type];
+    const refund = spec ? (item.ownerId === player.id ? spec.cost : Math.round(spec.cost * 0.5)) : 5;
+    player.wood = Math.min(2000, (player.wood || 0) + refund);
+    io.emit('buildRemoved', { id: item.id });
+    socket.emit('woodUpdate', { wood: player.wood });
+  });
+
+  socket.on('playerShoot', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+
+    const weapon = ['rifle', 'shotgun', 'bow', 'sniper', 'repeater'].includes(data.weapon) ? data.weapon : 'rifle';
+    const minCd = weapon === 'repeater' ? 230 : (weapon === 'shotgun' ? 320 : (weapon === 'bow' ? 380 : (weapon === 'sniper' ? 950 : 500)));
+    const now = Date.now();
+    if (now - player.lastShotAt < minCd) return;
+    player.lastShotAt = now;
+
+    const origin = data.origin || { x: player.x, y: player.y + 1.6, z: player.z };
+    const endPoint = data.endPoint || {
+      x: origin.x + (data.dir ? data.dir.x * 160 : 0),
+      y: origin.y + (data.dir ? data.dir.y * 160 : 0),
+      z: origin.z + (data.dir ? data.dir.z * 160 : -160)
+    };
+
+    const noiseMult = weapon === 'bow' ? 0.0 : (weapon === 'sniper' ? 1.45 : (weapon === 'shotgun' ? 1.15 : 1.0));
+    alertWildlifeFromGunshot(origin.x, origin.z, player.id, noiseMult);
+
+    const rawHits = Array.isArray(data.hits) && data.hits.length
+      ? data.hits.slice(0, 6)
+      : (data.hitAnimalId ? [{ animalId: data.hitAnimalId, isHeadshot: !!data.isHeadshot, point: endPoint }] : []);
+
+    let anyAnimalHit = false;
+    const processed = new Set();
+
+    for (const h of rawHits) {
+      if (!h || !h.animalId || processed.has(h.animalId)) continue;
+      const candidate = animals.get(h.animalId);
+      if (!candidate || candidate.state === 'dead') continue;
+      const pt = h.point || endPoint;
+      const hitDist = Math.hypot((pt.x || candidate.x) - candidate.x, (pt.z || candidate.z) - candidate.z);
+      const tolerance = candidate.species === 'eagle' ? 8.5 : (candidate.species === 'bear' || candidate.species === 'moose' ? 6.2 : 5.0);
+      if (hitDist <= tolerance) {
+        processed.add(h.animalId);
+        anyAnimalHit = true;
+        applyAnimalDamage(player, socket, candidate, weapon, !!h.isHeadshot, data.drawPower);
+      }
+    }
+
+    const hitKind = anyAnimalHit ? 'animal' : (data.hitTerrain ? 'world' : 'none');
+
+    io.emit('bulletFired', {
+      shooterId: player.id,
+      weapon,
+      origin,
+      endPoint,
+      pellets: Array.isArray(data.pellets) ? data.pellets.slice(0, 8) : null,
+      hitKind
+    });
+  });
+
+  socket.on('chatMessage', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+    const text = sanitizeText(data.text, 160);
+    if (!text) return;
+
+    broadcastChat({
+      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      system: false, senderId: player.id,
+      name: player.name, color: player.color,
+      text, timestamp: Date.now()
+    });
+  });
+
+  socket.on('disconnect', () => {
+    fishingSessions.delete(socket.id);
+    const player = players.get(socket.id);
+    if (!player) return;
+    players.delete(socket.id);
+    io.emit('playerLeft', { id: socket.id });
+    io.emit('leaderboard', getLeaderboard());
+    broadcastChat({
+      id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      system: true, name: 'Wildlands', color: '#94a3b8',
+      text: `${player.name} left the forest.`, timestamp: Date.now()
+    });
+  });
+});
+
+let tickCount = 0;
+setInterval(() => {
+  tickCount++;
+  const now = Date.now();
+  if (players.size > 0) {
+    worldTime = (worldTime + TICK_DT / DAY_DURATION_SECONDS) % 1;
+  }
+  stepEvents(now);
+  stepFishing(now);
+  stepWildlife(TICK_DT);
+
+  if (players.size === 0) return;
+
+  const playerSnapshot = [];
+  for (const p of players.values()) playerSnapshot.push(serializePlayer(p));
+
+  let animalSnapshot = null;
+  if (tickCount % 2 === 0) {
+    animalSnapshot = [];
+    for (const a of animals.values()) {
+      animalSnapshot.push({
+        id: a.id,
+        x: +a.x.toFixed(2), y: +a.y.toFixed(2), z: +a.z.toFixed(2),
+        yaw: +a.yaw.toFixed(2), speed: +a.speed.toFixed(1), state: a.state
+      });
+    }
+  }
+
+  io.emit('worldTick', { t: +worldTime.toFixed(4), p: playerSnapshot, a: animalSnapshot });
+}, Math.round(1000 / TICK_RATE));
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Wildlands Hunt server running on port ${PORT} (http://localhost:${PORT})`);
+});
