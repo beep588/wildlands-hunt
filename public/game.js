@@ -514,6 +514,92 @@ class SoundEngine {
     this.rainGain.gain.cancelScheduledValues(now);
     this.rainGain.gain.setTargetAtTime(enabled ? 0.085 : 0.0001, now, 1.2);
   }
+
+  playExplosion(dist = 10) {
+    if (!this.ctx || !this.brownBuf) return;
+    const atten = Math.max(0.18, 1 - dist / 140);
+    // Deep concussive fuel blast shockwave + fire roar + crackling debris
+    this.playNoiseBurst({ buf: 'brown', duration: 0.95, filterType: 'lowpass', freqStart: 220, freqEnd: 34, q: 1.4, gainPeak: 0.95 * atten, attack: 0.004, reverbAmt: 0.72 });
+    this.playNoiseBurst({ buf: 'pink', duration: 0.65, filterType: 'bandpass', freqStart: 780, freqEnd: 140, q: 0.8, gainPeak: 0.52 * atten, attack: 0.006, reverbAmt: 0.6 });
+    this.playNoiseBurst({ buf: 'white', startOffset: 0.05, duration: 0.45, filterType: 'highpass', freqStart: 1800, freqEnd: 900, q: 0.7, gainPeak: 0.22 * atten, attack: 0.01 });
+  }
+
+  playTargetClang(bullseye = false) {
+    if (!this.ctx || !this.pinkBuf) return;
+    const now = this.ctx.currentTime;
+    // Authentic heavy AR500 steel gong clang (inharmonic metallic overtones + short impact crack)
+    this.playNoiseBurst({ buf: 'white', duration: 0.04, filterType: 'highpass', freqStart: 2400, freqEnd: 1400, q: 1.0, gainPeak: 0.24, attack: 0.002 });
+    const freqs = bullseye ? [742, 1185, 1940, 2810] : [520, 845, 1420];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.985, now + 0.55);
+      const amp = (bullseye ? 0.14 : 0.095) / (idx + 1);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(amp, now + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + (bullseye ? 0.68 : 0.42));
+      osc.connect(g); g.connect(this.master);
+      if (this.reverb) g.connect(this.reverb);
+      osc.start(now); osc.stop(now + 0.72);
+    });
+  }
+
+  playTrapSnap() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Heavy forged-iron bear trap spring release & steel jaw slam!
+    this.playNoiseBurst({ buf: 'white', duration: 0.06, filterType: 'bandpass', freqStart: 3200, freqEnd: 1100, q: 2.4, gainPeak: 0.42, attack: 0.002, reverbAmt: 0.25 });
+    this.playNoiseBurst({ buf: 'brown', startOffset: 0.015, duration: 0.14, filterType: 'lowpass', freqStart: 380, freqEnd: 75, q: 1.5, gainPeak: 0.55, attack: 0.003 });
+  }
+
+  updateAtvEngine(active, speedRatio = 0) {
+    if (!this.ctx || !this.brownBuf) return;
+    if (!this.atvGain) {
+      // Filtered 4-stroke rumbling sawtooth + exhaust noise layer (warm low-pass, never harsh!)
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 34;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 135; lp.Q.value = 2.6;
+
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.brownBuf; nSrc.loop = true;
+      const nLp = this.ctx.createBiquadFilter();
+      nLp.type = 'bandpass'; nLp.frequency.value = 110; nLp.Q.value = 1.2;
+
+      const g = this.ctx.createGain();
+      g.gain.value = 0.0001;
+      osc.connect(lp); lp.connect(g);
+      nSrc.connect(nLp); nLp.connect(g);
+      g.connect(this.master);
+      osc.start(); nSrc.start();
+      this.atvOsc = osc; this.atvLp = lp; this.atvGain = g;
+    }
+    const now = this.ctx.currentTime;
+    const s = Math.min(1, Math.max(0, speedRatio));
+    this.atvOsc.frequency.setTargetAtTime(32 + s * 58, now, 0.08);
+    this.atvLp.frequency.setTargetAtTime(125 + s * 220, now, 0.08);
+    this.atvGain.gain.setTargetAtTime(active ? (0.085 + s * 0.095) : 0.0001, now, 0.1);
+  }
+
+  updateZiplineSound(active, speedRatio = 1) {
+    if (!this.ctx || !this.pinkBuf) return;
+    if (!this.zipGain) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.pinkBuf; src.loop = true;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = 1650; bp.Q.value = 1.8;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.0001;
+      src.connect(bp); bp.connect(g); g.connect(this.master);
+      src.start();
+      this.zipBp = bp; this.zipGain = g;
+    }
+    const now = this.ctx.currentTime;
+    this.zipBp.frequency.setTargetAtTime(1100 + speedRatio * 1400, now, 0.08);
+    this.zipGain.gain.setTargetAtTime(active ? 0.16 : 0.0001, now, 0.08);
+  }
 }
 
 const sound = new SoundEngine();
@@ -2300,6 +2386,140 @@ const TOWER_DECK_H = 5.1;
   }
 }
 
+// ============================================================================
+// FUN WORLD ATTRACTIONS: 4 Rideable Canopy Ziplines + Target Shooting Range!
+// ============================================================================
+const ZIPLINES = [];
+const shootingTargets = [];
+{
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.35 });
+  const zipPostMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x6b472a, roughness: 0.9 });
+  const pulleyMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.7, metalness: 0.6, roughness: 0.25 });
+
+  const campTw = huntingTowersList[0] || towerInfo;
+  const northTw = huntingTowersList[1] || { x: -56, y: T.getHeight(-56, -48), z: -48, deckH: 5.3 };
+  const campTh = treehousesList[0] || { x: 22, y: T.getHeight(22, 24), z: 24, deckH: 4.8 };
+  const pondTh = treehousesList[1] || { x: 68, y: T.getHeight(68, -16), z: -16, deckH: 5.0 };
+
+  const zipDefs = [
+    {
+      name: 'Eagle Peak Mega-Zipline',
+      start: new THREE.Vector3(peakInfo.x - 1.5, peakInfo.y + 3.2, peakInfo.z - 1.5),
+      end: new THREE.Vector3(12, T.getHeight(12, 12) + 2.5, 12)
+    },
+    {
+      name: 'Camp Tower Meadow Zip',
+      start: new THREE.Vector3(campTw.x + 1.4, campTw.y + (campTw.deckH || 5.1) + 2.5, campTw.z - 1.4),
+      end: new THREE.Vector3(14, T.getHeight(14, -4) + 2.5, -4)
+    },
+    {
+      name: 'Pondside Canopy Zipline',
+      start: new THREE.Vector3(pondTh.x - 2.0, pondTh.y + (pondTh.deckH || 5.0) + 2.6, pondTh.z + 1.0),
+      end: new THREE.Vector3(campTh.x + 1.5, campTh.y + (campTh.deckH || 4.8) + 2.2, campTh.z - 1.0)
+    },
+    {
+      name: 'Timber Creek Express Zip',
+      start: new THREE.Vector3(northTw.x + 1.2, northTw.y + (northTw.deckH || 5.3) + 2.6, northTw.z + 1.2),
+      end: new THREE.Vector3(-12, T.getHeight(-12, -8) + 2.6, -8)
+    }
+  ];
+
+  zipDefs.forEach(zd => {
+    const dir = new THREE.Vector3().subVectors(zd.end, zd.start);
+    const len = dir.length();
+    const mid = new THREE.Vector3().addVectors(zd.start, zd.end).multiplyScalar(0.5);
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, len, 6), cableMat);
+    cable.position.copy(mid);
+    cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    scene.add(cable);
+
+    // Timber launch & landing anchor posts + glowing sky-blue trolley ring
+    [zd.start, zd.end].forEach((pt, idx) => {
+      const groundY = T.getHeight(pt.x, pt.z);
+      const postH = Math.max(2.6, pt.y - groundY + 0.8);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, postH, 8), zipPostMat);
+      post.position.set(pt.x, pt.y - postH / 2 + 0.3, pt.z);
+      post.castShadow = true;
+      scene.add(post);
+      if (idx === 0) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 8, 16), pulleyMat);
+        ring.position.copy(pt).add(new THREE.Vector3(0, -0.25, 0));
+        ring.lookAt(zd.end);
+        scene.add(ring);
+        const glow = new THREE.PointLight(0x38bdf8, 1.8, 12);
+        glow.position.copy(pt);
+        scene.add(glow);
+      }
+    });
+    ZIPLINES.push({ ...zd, length: len });
+  });
+
+  // Camp Target Shooting Range (5 swinging AR500 steel bullseye gongs east of Hunter's Camp!)
+  const bullCanvas = document.createElement('canvas');
+  bullCanvas.width = 256; bullCanvas.height = 256;
+  const bctx = bullCanvas.getContext('2d');
+  const rings = [
+    { r: 126, c: '#f8fafc' }, { r: 102, c: '#1e293b' },
+    { r: 78, c: '#f8fafc' }, { r: 52, c: '#dc2626' }, { r: 26, c: '#fde047' }
+  ];
+  rings.forEach(rg => {
+    bctx.fillStyle = rg.c;
+    bctx.beginPath(); bctx.arc(128, 128, rg.r, 0, Math.PI * 2); bctx.fill();
+  });
+  const bullTex = new THREE.CanvasTexture(bullCanvas);
+  const plateMat = new THREE.MeshStandardMaterial({ map: bullTex, roughness: 0.45, metalness: 0.4 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
+
+  const rangeSpots = [
+    { x: 22, z: 6, rotY: -1.45 },
+    { x: 34, z: 8, rotY: -1.42 },
+    { x: 48, z: 12, rotY: -1.38 },
+    { x: 66, z: 16, rotY: -1.36 },
+    { x: 90, z: 20, rotY: -1.34 }
+  ];
+  rangeSpots.forEach((sp, idx) => {
+    const gy = T.getHeight(sp.x, sp.z);
+    const g = new THREE.Group();
+    g.position.set(sp.x, gy, sp.z);
+    g.rotation.y = sp.rotY;
+
+    // Rustic timber A-frame stand
+    [-0.95, 0.95].forEach(lx => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 2.3, 8), zipPostMat);
+      leg.position.set(lx, 1.05, 0);
+      leg.castShadow = true;
+      g.add(leg);
+    });
+    const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.1, 8), zipPostMat);
+    crossbar.rotation.z = Math.PI / 2;
+    crossbar.position.y = 2.08;
+    g.add(crossbar);
+
+    // Hinged swinging steel bullseye disc
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 2.05, 0);
+    [-0.28, 0.28].forEach(cx => {
+      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 5), rimMat);
+      chain.position.set(cx, -0.25, 0);
+      pivot.add(chain);
+    });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.07, 22), [rimMat, plateMat, plateMat]);
+    disc.rotation.x = Math.PI / 2;
+    disc.position.y = -0.82;
+    disc.castShadow = true;
+    disc.userData.targetIdx = idx;
+    pivot.add(disc);
+    g.add(pivot);
+    scene.add(g);
+
+    shootingTargets.push({
+      idx, group: g, pivot, disc,
+      swingAngle: 0, swingVel: 0,
+      worldCenter: new THREE.Vector3(sp.x, gy + 1.23, sp.z)
+    });
+  });
+}
+
 // Smooth Organic Clouds
 const clouds = [];
 {
@@ -2426,14 +2646,19 @@ const state = {
 
   recoilPitch: 0, recoilZ: 0, boltAnim: 0, muzzleFlashTimer: 0,
   bobPhase: 0, stepAccum: 0, swayX: 0, swayY: 0,
+  traps: 3, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, lastAtvSend: 0, zipline: null,
   worldTime: 0.44, activeEvent: null, lastNetSend: 0
 };
 
 const keys = {};
 const remotePlayers = new Map();
-const outlawsMap = new Map(); // AI Rival Outlaws
+const outlawsMap = new Map();
 const animalsMap = new Map();
 const buildingsMap = new Map(); // id -> { data, mesh }
+const vehiclesMap = new Map();  // id -> { data, mesh, targetPos, targetYaw, wheels, frontSteerPivots, headlights }
+const barrelsMap = new Map();   // id -> { data, mesh }
+const trapsMap = new Map();     // id -> { data, mesh }
+const explosions = [];
 let buildGhost = null;
 let buildGhostType = null;
 const tracers = [];
@@ -2530,6 +2755,8 @@ const deathBannerEl = document.getElementById('death-banner');
 const pvpZonePillEl = document.getElementById('pvp-zone-pill');
 const medkitSlotEl = document.getElementById('medkit-slot');
 const medkitCountEl = document.getElementById('medkit-count');
+const trapSlotEl = document.getElementById('trap-slot');
+const trapCountEl = document.getElementById('trap-count');
 const hitmarkerEl = document.getElementById('hitmarker');
 const scorePopupEl = document.getElementById('score-popup');
 const compassDirEl = document.getElementById('compass-dir');
@@ -2826,6 +3053,251 @@ function spawnAnimalClient(aData) {
   });
 }
 
+// ============================================================================
+// Realistic Off-Road 4x4 ATV, Explosive Barrels, Steel Bear Traps & Explosion VFX
+// ============================================================================
+function buildAtvMesh(colorHex = '#2d6a4f') {
+  const root = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.42, metalness: 0.28 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e2428, roughness: 0.55, metalness: 0.72 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.85 });
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x26201c, roughness: 0.88 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.22, metalness: 0.9 });
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+  const addM = (m) => { m.castShadow = true; m.receiveShadow = true; root.add(m); return m; };
+
+  // Lower chassis & sculpted smooth upper cowling/fenders (ATV faces -Z in local space!)
+  const chassis = addM(new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 1.35, 8, 12), frameMat));
+  chassis.rotation.x = Math.PI / 2; chassis.scale.set(1.35, 1.0, 0.7); chassis.position.set(0, 0.55, 0);
+
+  const hood = addM(new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.85, 8, 14), bodyMat));
+  hood.rotation.x = Math.PI / 2; hood.scale.set(1.22, 1.0, 0.65); hood.position.set(0, 0.88, -0.52);
+
+  const rearBody = addM(new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 0.65, 8, 12), bodyMat));
+  rearBody.rotation.x = Math.PI / 2; rearBody.scale.set(1.28, 1.0, 0.62); rearBody.position.set(0, 0.85, 0.65);
+
+  // Contoured padded saddle seat
+  const seat = addM(new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.62, 6, 10), seatMat));
+  seat.rotation.x = Math.PI / 2; seat.scale.set(1.1, 1.0, 0.72); seat.position.set(0, 1.04, 0.22);
+
+  // Tubular front steel bullbar & rear utility rack
+  const bullL = addM(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.95, 7), frameMat));
+  bullL.rotation.z = Math.PI / 2; bullL.position.set(0, 0.88, -1.24);
+  const bullB = addM(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.88, 7), frameMat));
+  bullB.rotation.z = Math.PI / 2; bullB.position.set(0, 0.62, -1.22);
+  [-0.44, 0.44].forEach(bx => {
+    const up = addM(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.34, 6), frameMat));
+    up.position.set(bx, 0.75, -1.23);
+  });
+  // Rear cargo rack + chrome exhaust muffler
+  [-0.42, 0.42].forEach(rx => {
+    const bar = addM(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 6), frameMat));
+    bar.rotation.x = Math.PI / 2; bar.position.set(rx, 1.06, 0.82);
+  });
+  const rackBack = addM(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.88, 6), frameMat));
+  rackBack.rotation.z = Math.PI / 2; rackBack.position.set(0, 1.06, 1.12);
+  const exhaust = addM(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.75, 8), chromeMat));
+  exhaust.rotation.x = Math.PI / 2 - 0.12; exhaust.position.set(0.32, 0.62, 0.95);
+
+  // Steering column & curved handlebars
+  const stem = addM(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.56, 8), frameMat));
+  stem.position.set(0, 1.18, -0.45); stem.rotation.x = 0.28;
+  const bar = addM(new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.92, 8), chromeMat));
+  bar.rotation.z = Math.PI / 2; bar.position.set(0, 1.42, -0.36);
+  [-0.44, 0.44].forEach(gx => {
+    const grip = addM(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.16, 8), seatMat));
+    grip.rotation.z = Math.PI / 2; grip.position.set(gx, 1.42, -0.36);
+  });
+
+  // Twin headlights + brake tail light
+  [-0.28, 0.28].forEach(hx => {
+    const hl = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), lightMat);
+    hl.position.set(hx, 0.9, -1.12); root.add(hl);
+  });
+  const tail = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), tailMat);
+  tail.position.set(0, 0.88, 1.14); root.add(tail);
+
+  const headLight = new THREE.PointLight(0xfff4c2, 0, 26, 1.5);
+  headLight.position.set(0, 1.1, -1.6);
+  root.add(headLight);
+
+  // 4 chunky knobby off-road wheels (front 2 inside steer pivots!)
+  const wheels = [];
+  const frontSteerPivots = [];
+  [
+    { x: -0.68, z: -0.78, front: true },
+    { x: 0.68, z: -0.78, front: true },
+    { x: -0.7, z: 0.76, front: false },
+    { x: 0.7, z: 0.76, front: false }
+  ].forEach(w => {
+    const pivot = new THREE.Group();
+    pivot.position.set(w.x, 0.38, w.z);
+    const wheelGroup = new THREE.Group();
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 16), tireMat);
+    tire.rotation.z = Math.PI / 2; tire.castShadow = true;
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.32, 12), rimMat);
+    rim.rotation.z = Math.PI / 2;
+    const lug = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.06, 0.26), frameMat);
+    wheelGroup.add(tire, rim, lug);
+    pivot.add(wheelGroup);
+    root.add(pivot);
+    wheels.push(wheelGroup);
+    if (w.front) frontSteerPivots.push(pivot);
+  });
+
+  return { root, wheels, frontSteerPivots, headLight };
+}
+
+function buildBarrelMesh(id) {
+  const g = new THREE.Group();
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.48, metalness: 0.45 });
+  const bandMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.55, metalness: 0.2 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.75 });
+
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 1.24, 16), redMat);
+  drum.position.y = 0.62; drum.castShadow = true; drum.receiveShadow = true; drum.userData.barrelId = id;
+  g.add(drum);
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.47, 0.24, 16), bandMat);
+  stripe.position.y = 0.72; stripe.userData.barrelId = id; g.add(stripe);
+  [0.12, 0.42, 0.92, 1.22].forEach(ry => {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.465, 0.025, 6, 16), rimMat);
+    rib.rotation.x = Math.PI / 2; rib.position.y = ry; rib.userData.barrelId = id; g.add(rib);
+  });
+  return g;
+}
+
+function buildTrapMesh() {
+  const g = new THREE.Group();
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.55, metalness: 0.85 });
+  const panMat = new THREE.MeshStandardMaterial({ color: 0x71717a, roughness: 0.45, metalness: 0.8 });
+  const flagMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+
+  const jaw = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.048, 8, 18), ironMat);
+  jaw.rotation.x = Math.PI / 2; jaw.position.y = 0.08; jaw.castShadow = true; g.add(jaw);
+  const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 12), panMat);
+  pan.position.y = 0.05; g.add(pan);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.11, 5), ironMat);
+    tooth.position.set(Math.cos(a) * 0.4, 0.14, Math.sin(a) * 0.4);
+    g.add(tooth);
+  }
+  // Tiny reflective orange pin so hunters can spot armed traps
+  const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.35, 5), ironMat);
+  pin.position.set(0.48, 0.18, 0); g.add(pin);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), flagMat);
+  tip.position.set(0.48, 0.37, 0); g.add(tip);
+  return g;
+}
+
+function spawnExplosionVFX(pos) {
+  const dist = state.pos.distanceTo(pos);
+  sound.playExplosion(dist);
+  if (dist < 42) state.cameraShake = Math.max(state.cameraShake, THREE.MathUtils.clamp((1 - dist / 42) * 1.45, 0.25, 1.45));
+
+  const shock = new THREE.Mesh(
+    new THREE.SphereGeometry(1.0, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0xff8c1a, transparent: true, opacity: 0.88 })
+  );
+  shock.position.copy(pos).add(new THREE.Vector3(0, 0.8, 0));
+  scene.add(shock);
+
+  const flash = new THREE.PointLight(0xff7b00, 14, 38, 1.5);
+  flash.position.copy(shock.position).add(new THREE.Vector3(0, 1.2, 0));
+  scene.add(flash);
+
+  explosions.push({ shock, flash, life: 0.65, maxLife: 0.65 });
+
+  // 26 fiery embers & rising thick smoke plumes
+  const emberGeo = new THREE.SphereGeometry(0.22, 7, 6);
+  for (let i = 0; i < 26; i++) {
+    const isSmoke = i >= 16;
+    const col = isSmoke ? 0x27272a : (i % 2 === 0 ? 0xff6b00 : 0xfef08a);
+    const m = new THREE.Mesh(emberGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: isSmoke ? 0.62 : 0.95 }));
+    m.position.copy(shock.position);
+    if (isSmoke) m.scale.setScalar(2.4);
+    scene.add(m);
+    const ang = Math.random() * Math.PI * 2;
+    const spd = isSmoke ? (1.2 + Math.random() * 2.5) : (5.5 + Math.random() * 11.5);
+    impactParticles.push({
+      mesh: m,
+      vel: new THREE.Vector3(Math.cos(ang) * spd, isSmoke ? (3.5 + Math.random() * 3.5) : (5.5 + Math.random() * 10.0), Math.sin(ang) * spd),
+      life: isSmoke ? 1.85 : 0.95,
+      maxLife: isSmoke ? 1.85 : 0.95,
+      isBlood: false
+    });
+  }
+}
+
+function upsertVehicleClient(vData) {
+  let entry = vehiclesMap.get(vData.id);
+  if (!entry) {
+    const built = buildAtvMesh(vData.color);
+    built.root.position.set(vData.x, vData.y, vData.z);
+    built.root.rotation.y = vData.yaw || 0;
+    scene.add(built.root);
+    entry = {
+      data: { ...vData },
+      mesh: built.root,
+      wheels: built.wheels,
+      frontSteerPivots: built.frontSteerPivots,
+      headLight: built.headLight,
+      targetPos: new THREE.Vector3(vData.x, vData.y, vData.z),
+      targetYaw: vData.yaw || 0
+    };
+    vehiclesMap.set(vData.id, entry);
+  } else {
+    entry.data.driverId = vData.driverId;
+    if (vData.driverId !== state.selfId) {
+      entry.targetPos.set(vData.x, vData.y, vData.z);
+      entry.targetYaw = vData.yaw || 0;
+      entry.data.speed = vData.speed || 0;
+      entry.data.steer = vData.steer || 0;
+    }
+  }
+  if (vData.driverId === state.selfId && state.drivingAtvId !== vData.id) {
+    state.drivingAtvId = vData.id;
+    state.atvSpeed = 0;
+    state.atvSteer = 0;
+    state.yaw = entry.mesh.rotation.y;
+    showScorePopup(`🏍 DRIVING ${entry.data.name.toUpperCase()} • WASD to Drive • E to Dismount`);
+  } else if (state.drivingAtvId === vData.id && vData.driverId !== state.selfId) {
+    state.drivingAtvId = null;
+    sound.updateAtvEngine(false, 0);
+  }
+}
+
+function upsertBarrelClient(bData) {
+  let entry = barrelsMap.get(bData.id);
+  if (!entry) {
+    const mesh = buildBarrelMesh(bData.id);
+    mesh.position.set(bData.x, bData.y, bData.z);
+    mesh.visible = !!bData.alive;
+    scene.add(mesh);
+    entry = { data: { ...bData }, mesh };
+    barrelsMap.set(bData.id, entry);
+  } else {
+    entry.data.alive = !!bData.alive;
+    entry.mesh.visible = !!bData.alive;
+  }
+}
+
+function upsertTrapClient(tData) {
+  if (trapsMap.has(tData.id)) return;
+  const mesh = buildTrapMesh();
+  mesh.position.set(tData.x, tData.y, tData.z);
+  scene.add(mesh);
+  trapsMap.set(tData.id, { data: { ...tData }, mesh });
+}
+
+function updateTrapUI() {
+  if (trapCountEl) trapCountEl.textContent = String(state.traps ?? 0);
+  if (trapSlotEl) trapSlotEl.classList.toggle('empty', (state.traps ?? 0) <= 0);
+}
+
 function tryLockPointer() {
   try {
     const res = renderer.domElement.requestPointerLock();
@@ -2870,12 +3342,28 @@ socket.on('worldInit', (data) => {
   outlawsMap.clear();
   (data.outlaws || []).forEach(upsertOutlawClient);
 
+  for (const v of vehiclesMap.values()) scene.remove(v.mesh);
+  vehiclesMap.clear();
+  state.drivingAtvId = null;
+  state.zipline = null;
+  (data.vehicles || []).forEach(upsertVehicleClient);
+
+  for (const b of barrelsMap.values()) scene.remove(b.mesh);
+  barrelsMap.clear();
+  (data.barrels || []).forEach(upsertBarrelClient);
+
+  for (const t of trapsMap.values()) scene.remove(t.mesh);
+  trapsMap.clear();
+  (data.traps || []).forEach(upsertTrapClient);
+
   state.weather = data.weather || 'clear';
   sound.setRain(state.weather === 'rain');
   updateSupplyCrateClient(data.supplyDrop || null);
   state.medkits = typeof data.self.medkits === 'number' ? data.self.medkits : 2;
   medkitCountEl.textContent = String(state.medkits);
   medkitSlotEl.classList.toggle('empty', state.medkits <= 0);
+  state.traps = typeof data.self.traps === 'number' ? data.self.traps : 3;
+  updateTrapUI();
 
   chatMessagesEl.innerHTML = '';
   renderLeaderboard(data.leaderboard || []);
@@ -2914,6 +3402,7 @@ socket.on('worldTick', (tick) => {
   if (tick.c !== undefined) updateSupplyCrateClient(tick.c);
   if (Array.isArray(tick.p)) for (let i = 0; i < tick.p.length; i++) upsertRemotePlayer(tick.p[i]);
   if (Array.isArray(tick.o)) for (let i = 0; i < tick.o.length; i++) upsertOutlawClient(tick.o[i]);
+  if (Array.isArray(tick.v)) for (let i = 0; i < tick.v.length; i++) upsertVehicleClient(tick.v[i]);
   if (Array.isArray(tick.a)) {
     for (let i = 0; i < tick.a.length; i++) {
       const snap = tick.a[i];
@@ -2965,6 +3454,8 @@ socket.on('playerDamaged', (evt) => {
 });
 
 socket.on('playerRespawn', (evt) => {
+  if (state.drivingAtvId) dismountAtv();
+  state.zipline = null; sound.updateZiplineSound(false, 0);
   state.pos.set(evt.x, evt.y, evt.z); state.vel.set(0, 0, 0); state.hp = evt.hp || 100;
   updateStreakUI(0); showScorePopup('RESPAWNED AT CAMP');
 });
@@ -3146,9 +3637,47 @@ socket.on('medkitUsed', (evt) => {
   state.medkits = evt.medkits;
   medkitCountEl.textContent = String(state.medkits);
   medkitSlotEl.classList.toggle('empty', state.medkits <= 0);
+  if (typeof evt.traps === 'number') { state.traps = evt.traps; updateTrapUI(); }
   if (!evt.silent) {
     sound.playBandage();
     showScorePopup(`✚ BANDAGED (+55 HP) • ${state.medkits} Medkits left`);
+  }
+});
+
+socket.on('vehicleUpdate', upsertVehicleClient);
+socket.on('barrelExploded', (evt) => {
+  const b = barrelsMap.get(evt.id);
+  if (b) { b.data.alive = false; b.mesh.visible = false; }
+  spawnExplosionVFX(new THREE.Vector3(evt.x, evt.y, evt.z));
+  addRadarPing(evt.x, evt.z, '#f97316');
+  if (evt.shooterId === state.selfId) showHitmarker(true);
+});
+socket.on('barrelRespawned', upsertBarrelClient);
+socket.on('targetHit', (evt) => {
+  const tgt = shootingTargets[evt.targetIdx];
+  if (tgt) tgt.swingVel = evt.bullseye ? 13.5 : 8.5;
+  sound.playTargetClang(evt.bullseye);
+  if (evt.shooterId === state.selfId) {
+    showHitmarker(evt.bullseye);
+    showScorePopup(evt.bullseye ? `🎯 BULLSEYE! ${evt.distance}m (+${evt.points} pts)` : `🔔 STEEL HIT ${evt.distance}m (+${evt.points} pts)`);
+  }
+});
+socket.on('trapPlaced', (trap) => {
+  upsertTrapClient(trap);
+  if (trap.ownerId === state.selfId) {
+    sound.playTrapSnap();
+    showScorePopup(`⚙ STEEL BEAR TRAP ARMED! (${state.traps} left)`);
+  }
+});
+socket.on('trapTriggered', (evt) => {
+  const tr = trapsMap.get(evt.id);
+  if (tr) { scene.remove(tr.mesh); trapsMap.delete(evt.id); }
+  sound.playTrapSnap();
+  spawnBloodSpray(new THREE.Vector3(evt.x, evt.y + 0.5, evt.z), 20, 6.5);
+  addRadarPing(evt.x, evt.z, '#ef4444');
+  if (evt.ownerId === state.selfId) {
+    showHitmarker(true);
+    showScorePopup(`⚙ TRAP SNAPPED ${String(evt.victimName || 'TARGET').toUpperCase()}!`);
   }
 });
 
@@ -3186,6 +3715,8 @@ socket.on('playerKilled', (evt) => {
 });
 
 socket.on('playerEliminatedSelf', (evt) => {
+  if (state.drivingAtvId) dismountAtv();
+  state.zipline = null; sound.updateZiplineSound(false, 0);
   state.pos.set(evt.respawnX, evt.respawnY, evt.respawnZ);
   state.vel.set(0, 0, 0);
   state.hp = 100;
@@ -3333,9 +3864,14 @@ function castRayForShot(spreadX = 0, spreadY = 0, maxRange = 280) {
   for (const a of animalsMap.values()) if (a.state !== 'dead') animalRoots.push(a.mesh);
   for (const rp of remotePlayers.values()) animalRoots.push(rp.mesh);
   for (const o of outlawsMap.values()) if (o.state !== 'dead') animalRoots.push(o.mesh);
+  for (const b of barrelsMap.values()) if (b.data.alive) animalRoots.push(b.mesh);
+  for (let i = 0; i < shootingTargets.length; i++) animalRoots.push(shootingTargets[i].disc);
 
   let hitPlayerId = null;
   let hitOutlawId = null;
+  let hitBarrelId = null;
+  let hitTargetIdx = null;
+  let targetBullseye = false;
   const targetHits = raycaster.intersectObjects(animalRoots, true);
   if (targetHits.length > 0 && targetHits[0].distance < closestDist) {
     const h = targetHits[0];
@@ -3344,10 +3880,17 @@ function castRayForShot(spreadX = 0, spreadY = 0, maxRange = 280) {
     hitAnimalId = h.object.userData.animalId || null;
     hitPlayerId = h.object.userData.playerId || null;
     hitOutlawId = h.object.userData.outlawId || null;
+    hitBarrelId = h.object.userData.barrelId || null;
+    if (typeof h.object.userData.targetIdx === 'number') {
+      hitTargetIdx = h.object.userData.targetIdx;
+      const center = new THREE.Vector3();
+      h.object.getWorldPosition(center);
+      targetBullseye = h.point.distanceTo(center) <= 0.25;
+    }
     isHeadshot = h.object.userData.part === 'head';
     hitTerrain = false;
   }
-  return { endPoint, hitTerrain, hitAnimalId, hitPlayerId, hitOutlawId, isHeadshot, distance: closestDist, dir: raycaster.ray.direction.clone() };
+  return { endPoint, hitTerrain, hitAnimalId, hitPlayerId, hitOutlawId, hitBarrelId, hitTargetIdx, targetBullseye, isHeadshot, distance: closestDist, dir: raycaster.ray.direction.clone() };
 }
 
 const casingGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.045, 6);
@@ -3506,17 +4049,105 @@ function cycleBuildPiece(delta) {
   renderBuildBar();
 }
 
+function findNearbyAtv(maxDist = 5.4) {
+  let best = null, bestD = maxDist;
+  for (const v of vehiclesMap.values()) {
+    if (v.data.driverId && v.data.driverId !== state.selfId) continue;
+    const d = Math.hypot(state.pos.x - v.mesh.position.x, state.pos.z - v.mesh.position.z);
+    if (d < bestD) { bestD = d; best = v; }
+  }
+  return best;
+}
+
+function findNearbyZipline() {
+  for (let i = 0; i < ZIPLINES.length; i++) {
+    const z = ZIPLINES[i];
+    const hd = Math.hypot(state.pos.x - z.start.x, state.pos.z - z.start.z);
+    const vd = Math.abs((state.pos.y + 1.5) - z.start.y);
+    if (hd <= 5.2 && vd <= 4.2) return z;
+  }
+  return null;
+}
+
+function dismountAtv() {
+  if (!state.drivingAtvId) return;
+  const v = vehiclesMap.get(state.drivingAtvId);
+  state.drivingAtvId = null;
+  state.atvSpeed = 0;
+  state.atvSteer = 0;
+  sound.updateAtvEngine(false, 0);
+  if (v) {
+    v.data.driverId = null;
+    const yaw = v.mesh.rotation.y;
+    state.pos.set(
+      v.mesh.position.x - Math.cos(yaw) * 2.1,
+      T.getHeight(v.mesh.position.x - Math.cos(yaw) * 2.1, v.mesh.position.z + Math.sin(yaw) * 2.1),
+      v.mesh.position.z + Math.sin(yaw) * 2.1
+    );
+    state.vel.set(0, 0, 0);
+  }
+  socket.emit('vehicleDismount');
+}
+
+function tryPlaceTrap() {
+  if (!state.joined || state.drivingAtvId || state.zipline) return;
+  const tx = state.pos.x - Math.sin(state.yaw) * 1.65;
+  const tz = state.pos.z - Math.cos(state.yaw) * 1.65;
+  socket.emit('placeTrap', { x: tx, z: tz });
+}
+
 function tryChopTree() {
   if (!state.joined) return;
+  // 1. Release Zipline early if currently riding
+  if (state.zipline) {
+    state.zipline = null;
+    sound.updateZiplineSound(false, 0);
+    state.vel.y = 2.0;
+    return;
+  }
+  // 2. Dismount ATV if currently driving
+  if (state.drivingAtvId) {
+    dismountAtv();
+    return;
+  }
+  // 3. Mount nearby ATV!
+  const nearAtv = findNearbyAtv(5.4);
+  if (nearAtv) {
+    cancelFishing();
+    socket.emit('vehicleMount', { id: nearAtv.data.id });
+    return;
+  }
+  // 4. Launch on nearby Canopy Zipline!
+  const nearZip = findNearbyZipline();
+  if (nearZip) {
+    cancelFishing();
+    state.zipline = { def: nearZip, t: 0, speed: 15.5 };
+    state.aiming = false;
+    state.bowDrawing = false;
+    showScorePopup(`⚡ RIDING ${nearZip.name.toUpperCase()}! (Press E to drop)`);
+    return;
+  }
+  // 5. Loot landed Supply Drop
   if (supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2) {
     socket.emit('lootCrate');
     return;
   }
+  // 6. Chop nearby pine tree for Wood
   socket.emit('chopTree');
 }
 
+function handleWorldPropShot(r) {
+  if (r.hitBarrelId) {
+    socket.emit('shootBarrel', { id: r.hitBarrelId });
+    spawnImpactBurst(r.endPoint, 0xff9f1c);
+  } else if (r.hitTargetIdx !== null) {
+    socket.emit('shootTarget', { targetIdx: r.hitTargetIdx, distance: Math.round(r.distance), bullseye: !!r.targetBullseye });
+    spawnImpactBurst(r.endPoint, 0xfef08a);
+  }
+}
+
 function fireWeapon(drawPower = 1.0) {
-  if (!state.joined || state.isTypingChat) return;
+  if (!state.joined || state.isTypingChat || state.drivingAtvId || state.zipline) return;
   if (!state.pointerLocked && !state.embedFallback) return;
   if (state.weapon === 'fishing_rod') { handleFishingClick(); return; }
   if (state.weapon === 'hammer') { tryPlaceBuilding(); return; }
@@ -3535,13 +4166,16 @@ function fireWeapon(drawPower = 1.0) {
     spawnGunSmoke(muzzleOrigin);
     const pellets = [], hits = [];
     let anyTerrain = false, firstEnd = null, hitPlayerId = null, hitOutlawId = null, pvpHead = false;
+    let triggeredBarrel = null, triggeredTarget = false;
     for (let i = 0; i < 8; i++) {
       const spread = state.aiming ? 0.045 : 0.075;
       const r = castRayForShot((Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2, 95);
       if (!firstEnd) firstEnd = r.endPoint;
       pellets.push({ x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z });
       spawnTracer(muzzleOrigin, r.endPoint, 0xffcc66);
-      if (r.hitPlayerId) { hitPlayerId = r.hitPlayerId; pvpHead = pvpHead || r.isHeadshot; spawnBloodSpray(r.endPoint, 16, 7.2, r.dir); }
+      if (r.hitBarrelId && triggeredBarrel !== r.hitBarrelId) { triggeredBarrel = r.hitBarrelId; handleWorldPropShot(r); }
+      else if (r.hitTargetIdx !== null && !triggeredTarget) { triggeredTarget = true; handleWorldPropShot(r); }
+      else if (r.hitPlayerId) { hitPlayerId = r.hitPlayerId; pvpHead = pvpHead || r.isHeadshot; spawnBloodSpray(r.endPoint, 16, 7.2, r.dir); }
       else if (r.hitOutlawId) { hitOutlawId = r.hitOutlawId; pvpHead = pvpHead || r.isHeadshot; spawnBloodSpray(r.endPoint, 16, 7.2, r.dir); }
       else if (r.hitAnimalId) { hits.push({ animalId: r.hitAnimalId, isHeadshot: r.isHeadshot, point: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z } }); spawnBloodSpray(r.endPoint, 14, 7.2, r.dir); }
       else if (r.hitTerrain) { anyTerrain = true; if (i % 2 === 0) spawnImpactBurst(r.endPoint, 0xd6c7a1); }
@@ -3552,7 +4186,8 @@ function fireWeapon(drawPower = 1.0) {
     sound.playGunshot(0, 'bow');
     const r = castRayForShot(0, 0, 42 + drawPower * 125);
     spawnFlyingArrow(muzzleOrigin, r.endPoint);
-    if (r.hitAnimalId || r.hitPlayerId || r.hitOutlawId) spawnBloodSpray(r.endPoint, 16, 6.0, r.dir);
+    if (r.hitBarrelId || r.hitTargetIdx !== null) handleWorldPropShot(r);
+    else if (r.hitAnimalId || r.hitPlayerId || r.hitOutlawId) spawnBloodSpray(r.endPoint, 16, 6.0, r.dir);
     else if (r.hitTerrain) spawnImpactBurst(r.endPoint, 0xd6c7a1);
     socket.emit('playerShoot', { weapon: 'bow', drawPower, origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, dir: { x: r.dir.x, y: r.dir.y, z: r.dir.z }, endPoint: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z }, hitAnimalId: r.hitAnimalId, hitPlayerId: r.hitPlayerId, hitOutlawId: r.hitOutlawId, isHeadshot: r.isHeadshot, hitTerrain: r.hitTerrain });
   } else {
@@ -3569,7 +4204,8 @@ function fireWeapon(drawPower = 1.0) {
 
     const r = castRayForShot(0, 0, isSniper ? 340 : 250);
     spawnTracer(muzzleOrigin, r.endPoint, isSniper ? 0xfb923c : 0xffe58f);
-    if (r.hitAnimalId || r.hitPlayerId || r.hitOutlawId) spawnBloodSpray(r.endPoint, isSniper ? 28 : 18, isSniper ? 8.5 : 6.5, r.dir);
+    if (r.hitBarrelId || r.hitTargetIdx !== null) handleWorldPropShot(r);
+    else if (r.hitAnimalId || r.hitPlayerId || r.hitOutlawId) spawnBloodSpray(r.endPoint, isSniper ? 28 : 18, isSniper ? 8.5 : 6.5, r.dir);
     else if (r.hitTerrain) spawnImpactBurst(r.endPoint, 0xd6c7a1);
 
     socket.emit('playerShoot', {
@@ -3822,7 +4458,10 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyH') socket.emit('useMedkit');
   else if (e.code === 'KeyZ' && state.weapon === 'hammer') cycleBuildPiece(-1);
   else if (e.code === 'KeyX' && state.weapon === 'hammer') cycleBuildPiece(1);
-  else if (e.code === 'KeyG' && state.weapon === 'hammer') { state.buildSnap = !state.buildSnap; renderBuildBar(); }
+  else if (e.code === 'KeyG') {
+    if (state.weapon === 'hammer') { state.buildSnap = !state.buildSnap; renderBuildBar(); }
+    else tryPlaceTrap();
+  }
   else if (e.code === 'KeyQ') blowDeerCall();
   else if (e.code === 'KeyF' && state.embedFallback) fireWeapon(1.0);
   else if (e.code === 'KeyV') setCameraMode(state.cameraMode === 'fp' ? 'tp' : 'fp');
@@ -4129,6 +4768,28 @@ function renderRadar(elapsed) {
     ctx.moveTo(rx, ry - 4.2); ctx.lineTo(rx + 3.8, ry + 3); ctx.lineTo(rx - 3.8, ry + 3);
     ctx.closePath(); ctx.fill();
   });
+
+  // Rideable Ziplines (sky-blue lines), Off-Road ATVs (cyan squares) & Armed Traps (orange dots)
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+  ctx.lineWidth = 1.2;
+  ZIPLINES.forEach(z => {
+    const p1 = toRadar(z.start.x, z.start.z);
+    const p2 = toRadar(z.end.x, z.end.z);
+    ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+    if (p1.dist <= range) { ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.arc(p1.x, p1.y, 2.8, 0, Math.PI * 2); ctx.fill(); }
+  });
+  for (const v of vehiclesMap.values()) {
+    const p = toRadar(v.mesh.position.x, v.mesh.position.z);
+    if (p.dist > range) continue;
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
+  }
+  for (const t of trapsMap.values()) {
+    const p = toRadar(t.data.x, t.data.z);
+    if (p.dist > range) continue;
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2); ctx.fill();
+  }
 
   // Player-built cabins, lodges, treehouses, towers & campfires on radar
   for (const { data: b } of buildingsMap.values()) {
@@ -4496,42 +5157,162 @@ function animate() {
       }
     }
 
-    let moveSpeed = 6.4;
-    if (wantsSprint) moveSpeed = 11.2;
-    else if (state.crouching) moveSpeed = 3.2;
-    else if (state.aiming || state.bowDrawing) moveSpeed = 3.6;
-    if (inShallowWater) moveSpeed *= 0.62;
+    let horizSpeed = 0;
+    if (state.zipline) {
+      // === RIDEABLE CANOPY ZIPLINE PHYSICS ===
+      const zp = state.zipline;
+      zp.speed = Math.min(28, zp.speed + 9.5 * dt);
+      zp.t += (zp.speed * dt) / Math.max(1, zp.def.length);
+      sound.updateAtvEngine(false, 0);
+      sound.updateZiplineSound(true, zp.speed / 28);
+      if (zp.t >= 1) {
+        state.pos.set(zp.def.end.x, T.getHeight(zp.def.end.x, zp.def.end.z), zp.def.end.z);
+        state.vel.set(0, 0, 0);
+        state.onGround = true;
+        state.zipline = null;
+        sound.updateZiplineSound(false, 0);
+      } else {
+        const sag = Math.sin(zp.t * Math.PI) * Math.min(3.2, zp.def.length * 0.035);
+        state.pos.lerpVectors(zp.def.start, zp.def.end, zp.t);
+        state.pos.y -= (1.55 + sag);
+        state.vel.set(0, 0, 0);
+        state.onGround = false;
+        horizSpeed = zp.speed;
+      }
+      state.moveState = 'jump';
+    } else if (state.drivingAtvId && vehiclesMap.has(state.drivingAtvId)) {
+      // === OFF-ROAD 4x4 ATV DRIVING PHYSICS ===
+      const atv = vehiclesMap.get(state.drivingAtvId);
+      sound.updateZiplineSound(false, 0);
+      const accelForce = inputForward > 0 ? 18.5 : (inputForward < 0 ? 15.0 : 0);
+      if (inputForward > 0) state.atvSpeed = Math.min(23.5, state.atvSpeed + accelForce * dt);
+      else if (inputForward < 0) state.atvSpeed = Math.max(-9.5, state.atvSpeed - accelForce * dt);
+      else state.atvSpeed = THREE.MathUtils.lerp(state.atvSpeed, 0, Math.min(1, dt * 3.8));
 
-    let moveX = -Math.sin(state.yaw) * inputForward + Math.cos(state.yaw) * inputRight;
-    let moveZ = -Math.cos(state.yaw) * inputForward - Math.sin(state.yaw) * inputRight;
-    const moveLen = Math.hypot(moveX, moveZ);
-    if (moveLen > 0) { moveX = (moveX / moveLen) * moveSpeed; moveZ = (moveZ / moveLen) * moveSpeed; }
+      const targetSteer = -inputRight * 0.48;
+      state.atvSteer = THREE.MathUtils.lerp(state.atvSteer, targetSteer, Math.min(1, dt * 10));
+      const speedFactor = THREE.MathUtils.clamp(Math.abs(state.atvSpeed) / 5.0, 0.15, 1.0);
+      const turnSign = state.atvSpeed >= -0.2 ? 1 : -1;
+      if (Math.abs(state.atvSpeed) > 0.25) {
+        atv.mesh.rotation.y += state.atvSteer * 3.1 * speedFactor * turnSign * dt;
+      }
 
-    const accel = state.onGround ? 14 : 4.5;
-    state.vel.x = THREE.MathUtils.lerp(state.vel.x, moveX, Math.min(1, dt * accel));
-    state.vel.z = THREE.MathUtils.lerp(state.vel.z, moveZ, Math.min(1, dt * accel));
-    state.vel.y -= 22.0 * dt;
+      const yawA = atv.mesh.rotation.y;
+      const nx = atv.mesh.position.x - Math.sin(yawA) * state.atvSpeed * dt;
+      const nz = atv.mesh.position.z - Math.cos(yawA) * state.atvSpeed * dt;
+      const clampedR = Math.hypot(nx, nz);
+      const inDeepWater = T.getHeight(nx, nz) < T.WATER_LEVEL - 0.5;
+      if (!inDeepWater && clampedR < T.PLAYABLE_RADIUS - 4) {
+        atv.mesh.position.x = nx;
+        atv.mesh.position.z = nz;
+      } else {
+        state.atvSpeed *= -0.35;
+      }
+      // Keep ATV from clipping straight through trees/rocks/cabin
+      resolveWorldCollisions(atv.mesh.position);
+      const atvGround = getWalkableSurfaceHeight(atv.mesh.position.x, atv.mesh.position.z, atv.mesh.position.y + 0.5);
+      atv.mesh.position.y = THREE.MathUtils.lerp(atv.mesh.position.y, atvGround, Math.min(1, dt * 16));
 
-    state.pos.x += state.vel.x * dt;
-    state.pos.z += state.vel.z * dt;
-    state.pos.y += state.vel.y * dt;
+      // Align ATV pitch smoothly to hillside slopes!
+      const fwdH = T.getHeight(atv.mesh.position.x - Math.sin(yawA) * 1.1, atv.mesh.position.z - Math.cos(yawA) * 1.1);
+      const backH = T.getHeight(atv.mesh.position.x + Math.sin(yawA) * 1.1, atv.mesh.position.z + Math.cos(yawA) * 1.1);
+      const targetPitchA = THREE.MathUtils.clamp(Math.atan2(fwdH - backH, 2.2), -0.45, 0.45);
+      atv.mesh.rotation.order = 'YXZ';
+      atv.mesh.rotation.x = THREE.MathUtils.lerp(atv.mesh.rotation.x, targetPitchA, Math.min(1, dt * 10));
 
-    resolveWorldCollisions(state.pos);
+      atv.data.speed = state.atvSpeed;
+      atv.data.steer = state.atvSteer;
+      state.pos.set(atv.mesh.position.x, atv.mesh.position.y + 0.52, atv.mesh.position.z);
+      state.vel.set(0, 0, 0);
+      state.onGround = true;
+      horizSpeed = Math.abs(state.atvSpeed);
+      state.moveState = 'idle';
+      sound.updateAtvEngine(true, Math.abs(state.atvSpeed) / 23.5);
 
-    const floorH = getWalkableSurfaceHeight(state.pos.x, state.pos.z, state.pos.y);
-    if (state.pos.y <= floorH) { state.pos.y = floorH; state.vel.y = 0; state.onGround = true; }
+      // Stream vehicle state to multiplayer server (~18Hz)
+      const nowAtv = performance.now();
+      if (nowAtv - state.lastAtvSend > 55) {
+        state.lastAtvSend = nowAtv;
+        socket.emit('vehicleSync', {
+          id: state.drivingAtvId,
+          x: atv.mesh.position.x, y: atv.mesh.position.y, z: atv.mesh.position.z,
+          yaw: atv.mesh.rotation.y, speed: state.atvSpeed, steer: state.atvSteer
+        });
+      }
+    } else {
+      sound.updateAtvEngine(false, 0);
+      sound.updateZiplineSound(false, 0);
+      let moveSpeed = 6.4;
+      if (wantsSprint) moveSpeed = 11.2;
+      else if (state.crouching) moveSpeed = 3.2;
+      else if (state.aiming || state.bowDrawing) moveSpeed = 3.6;
+      if (inShallowWater) moveSpeed *= 0.62;
 
-    if (state.fishingState !== 'idle' && Math.hypot(state.pos.x - state.bobberPos.x, state.pos.z - state.bobberPos.z) > 25) {
-      cancelFishing();
+      let moveX = -Math.sin(state.yaw) * inputForward + Math.cos(state.yaw) * inputRight;
+      let moveZ = -Math.cos(state.yaw) * inputForward - Math.sin(state.yaw) * inputRight;
+      const moveLen = Math.hypot(moveX, moveZ);
+      if (moveLen > 0) { moveX = (moveX / moveLen) * moveSpeed; moveZ = (moveZ / moveLen) * moveSpeed; }
+
+      const accel = state.onGround ? 14 : 4.5;
+      state.vel.x = THREE.MathUtils.lerp(state.vel.x, moveX, Math.min(1, dt * accel));
+      state.vel.z = THREE.MathUtils.lerp(state.vel.z, moveZ, Math.min(1, dt * accel));
+      state.vel.y -= 22.0 * dt;
+
+      state.pos.x += state.vel.x * dt;
+      state.pos.z += state.vel.z * dt;
+      state.pos.y += state.vel.y * dt;
+
+      resolveWorldCollisions(state.pos);
+
+      const floorH = getWalkableSurfaceHeight(state.pos.x, state.pos.z, state.pos.y);
+      if (state.pos.y <= floorH) { state.pos.y = floorH; state.vel.y = 0; state.onGround = true; }
+
+      if (state.fishingState !== 'idle' && Math.hypot(state.pos.x - state.bobberPos.x, state.pos.z - state.bobberPos.z) > 25) {
+        cancelFishing();
+      }
+
+      horizSpeed = Math.hypot(state.vel.x, state.vel.z);
+      state.moveState = !state.onGround ? 'jump' : (horizSpeed > 8.2 ? 'run' : (horizSpeed > 0.6 ? 'walk' : 'idle'));
+
+      if (state.onGround && horizSpeed > 1.0) {
+        state.bobPhase += dt * (wantsSprint ? 13 : 8.5);
+        state.stepAccum += dt * (wantsSprint ? 3.1 : 1.9);
+        if (state.stepAccum >= 1) { state.stepAccum = 0; sound.playFootstep(inShallowWater); }
+      }
     }
 
-    const horizSpeed = Math.hypot(state.vel.x, state.vel.z);
-    state.moveState = !state.onGround ? 'jump' : (horizSpeed > 8.2 ? 'run' : (horizSpeed > 0.6 ? 'walk' : 'idle'));
+    // Animate all ATVs (wheel spin, steering pivots, headlights & remote interpolation!)
+    const isDark = sunElevation < 0.15;
+    for (const v of vehiclesMap.values()) {
+      if (v.data.id !== state.drivingAtvId) {
+        v.mesh.position.lerp(v.targetPos, Math.min(1, dt * 10));
+        const dYaw = Math.atan2(Math.sin(v.targetYaw - v.mesh.rotation.y), Math.cos(v.targetYaw - v.mesh.rotation.y));
+        v.mesh.rotation.y += dYaw * Math.min(1, dt * 10);
+      }
+      const wSpin = -(v.data.speed || 0) * dt * 2.6;
+      v.wheels.forEach(w => { w.rotation.x += wSpin; });
+      v.frontSteerPivots.forEach(p => { p.rotation.y = v.data.steer || 0; });
+      v.headLight.intensity = (v.data.driverId || isDark) ? (isDark ? 4.2 : 1.4) : 0;
+    }
 
-    if (state.onGround && horizSpeed > 1.0) {
-      state.bobPhase += dt * (wantsSprint ? 13 : 8.5);
-      state.stepAccum += dt * (wantsSprint ? 3.1 : 1.9);
-      if (state.stepAccum >= 1) { state.stepAccum = 0; sound.playFootstep(inShallowWater); }
+    // Animate Swinging Shooting Range Steel Targets & Explosion Shockwaves
+    for (let i = 0; i < shootingTargets.length; i++) {
+      const st = shootingTargets[i];
+      st.swingVel += (-st.swingAngle * 28 - st.swingVel * 3.8) * dt;
+      st.swingAngle += st.swingVel * dt;
+      st.pivot.rotation.x = st.swingAngle;
+    }
+    for (let i = explosions.length - 1; i >= 0; i--) {
+      const ex = explosions[i];
+      ex.life -= dt;
+      const prog = 1 - Math.max(0, ex.life / ex.maxLife);
+      ex.shock.scale.setScalar(1 + prog * 9.5);
+      ex.shock.material.opacity = Math.max(0, (1 - prog) * 0.82);
+      ex.flash.intensity = Math.max(0, (1 - prog) * 14);
+      if (ex.life <= 0) {
+        scene.remove(ex.shock); scene.remove(ex.flash);
+        explosions.splice(i, 1);
+      }
     }
 
     state.recoilPitch = THREE.MathUtils.lerp(state.recoilPitch, 0, Math.min(1, dt * 9));
@@ -4569,9 +5350,24 @@ function animate() {
       }
     }
 
-    // Supply Drop Loot Prompt
-    const nearCrate = !!(supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2);
-    cratePromptEl.classList.toggle('hidden', !nearCrate);
+    // Universal Context Interact Prompt (ATV / Zipline / Supply Drop)
+    let interactText = '';
+    if (state.zipline) interactText = '⚡ Press [E] to Drop Off Zipline';
+    else if (state.drivingAtvId) interactText = `🏍 ${Math.round(Math.abs(state.atvSpeed) * 2.2)} MPH • [WASD] Drive • [E] Dismount ATV`;
+    else {
+      const nearAtv = findNearbyAtv(5.4);
+      const nearZip = findNearbyZipline();
+      const nearCrate = !!(supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2);
+      if (nearAtv) interactText = `🏍 Press [E] to Drive ${nearAtv.data.name}`;
+      else if (nearZip) interactText = `⚡ Press [E] to Ride ${nearZip.name}`;
+      else if (nearCrate) interactText = '📦 Press [E] to Loot Supply Drop! (+300 pts, +150 Wood, Traps & Medkits)';
+    }
+    if (interactText) {
+      cratePromptEl.textContent = interactText;
+      cratePromptEl.classList.remove('hidden');
+    } else {
+      cratePromptEl.classList.add('hidden');
+    }
 
     const breathX = showScope ? Math.sin(elapsed * 1.4) * 0.0018 : 0;
     const breathY = showScope ? Math.cos(elapsed * 2.1) * 0.0022 : 0;
@@ -4581,13 +5377,33 @@ function animate() {
     const effectiveYaw = state.yaw + breathX + shakeX;
     const eyeHeight = state.crouching ? 1.15 : 1.72;
 
-    if (state.cameraMode === 'fp') {
+    if (state.drivingAtvId && vehiclesMap.has(state.drivingAtvId)) {
+      // Dynamic Third-Person Off-Road Chase Camera while driving the ATV!
+      const atv = vehiclesMap.get(state.drivingAtvId);
+      fpWeaponHolder.visible = false;
+      muzzlePointLight.intensity = 0;
+      const chaseYaw = atv.mesh.rotation.y;
+      const backX = Math.sin(chaseYaw) * 5.6;
+      const backZ = Math.cos(chaseYaw) * 5.6;
+      const desiredCam = new THREE.Vector3(atv.mesh.position.x + backX, atv.mesh.position.y + 3.05, atv.mesh.position.z + backZ);
+      const minY = T.getHeight(desiredCam.x, desiredCam.z) + 0.65;
+      if (desiredCam.y < minY) desiredCam.y = minY;
+      camera.position.lerp(desiredCam, Math.min(1, dt * 8));
+      camera.lookAt(atv.mesh.position.x - Math.sin(chaseYaw) * 6, atv.mesh.position.y + 1.35, atv.mesh.position.z - Math.cos(chaseYaw) * 6);
+      if (localAvatar) {
+        localAvatar.visible = true;
+        localAvatar.position.set(atv.mesh.position.x, atv.mesh.position.y + 0.32, atv.mesh.position.z);
+        localAvatar.rotation.y = chaseYaw + Math.PI;
+        animateHunterMesh(localAvatar, 'idle', false, true, 0, dt);
+      }
+    } else if (state.cameraMode === 'fp') {
       const bobY = state.onGround && horizSpeed > 0.8 ? Math.sin(state.bobPhase) * 0.045 * (1 - state.aimFactor * 0.85) : 0;
       camera.position.set(state.pos.x, state.pos.y + eyeHeight + bobY, state.pos.z);
       camera.rotation.order = 'YXZ';
       camera.rotation.y = effectiveYaw; camera.rotation.x = effectivePitch; camera.rotation.z = 0;
 
-      fpWeaponHolder.visible = !showScope;
+      fpWeaponHolder.visible = !showScope && !state.zipline;
+      if (localAvatar) localAvatar.visible = false;
       const hipPos = state.weapon === 'bow' || state.weapon === 'fishing_rod' ? tmpVec.set(0.24, -0.14, -0.44) : tmpVec.set(0.24, -0.22, -0.44);
       const adsPos = state.weapon === 'bow' ? tmpDir.set(0.11, -0.07, -0.36) : tmpDir.set(0.0, -0.072, -0.28);
       fpWeaponHolder.position.lerpVectors(hipPos, adsPos, state.aimFactor);

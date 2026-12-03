@@ -186,13 +186,17 @@ const FISH_TABLE = [
 
 const players = new Map();
 const animals = new Map();
-const outlaws = new Map(); // AI Rival Outlaw Hunters for non-stop tactical PvP!
+const outlaws = new Map();
 const buildings = new Map();
+const vehicles = new Map(); // Driveable Off-Road ATVs!
+const barrels = new Map();  // Explosive Red Fuel Barrels!
+const traps = new Map();    // Deployable Steel Hunting Traps!
 const fishingSessions = new Map(); // socketId -> { bobberX, bobberZ, state: 'waiting'|'bite', biteAt, expireAt }
 let nextAnimalId = 1;
 let nextOutlawId = 1;
 let nextBuildId = 1;
 let nextCrateId = 1;
+let nextTrapId = 1;
 let colorIdx = 0;
 let worldTime = START_DAY_TIME;
 let weather = 'clear'; // 'clear' | 'mist' | 'rain'
@@ -388,6 +392,102 @@ function initWildlife() {
     for (let i = 0; i < count; i++) spawnAnimal(sp);
   });
   spawnAnimal('deer', { isGolden: true });
+
+  // Spawn 3 Driveable Off-Road ATVs (2 right at Hunter's Camp + 1 at Timber Creek Cabin!)
+  const atvSpawns = [
+    { id: 'atv1', name: 'Forest 4x4 ATV', color: '#2d6a4f', x: -7.5, z: 8.5, yaw: 0.45 },
+    { id: 'atv2', name: 'Blaze Orange ATV', color: '#ea580c', x: 10.5, z: 9.0, yaw: -0.65 },
+    { id: 'atv3', name: 'Timber Tan ATV', color: '#b48a54', x: -69.5, z: -59.5, yaw: 0.9 }
+  ];
+  atvSpawns.forEach(s => {
+    vehicles.set(s.id, {
+      id: s.id, name: s.name, color: s.color,
+      x: s.x, y: terrain.getHeight(s.x, s.z), z: s.z,
+      yaw: s.yaw, speed: 0, steer: 0, driverId: null
+    });
+  });
+
+  // Spawn 9 Explosive Red Fuel Barrels (Shooting Range + Wilderness Trails!)
+  const barrelSpots = [
+    { id: 'bar1', x: 24, z: 4 },
+    { id: 'bar2', x: 34, z: -1 },
+    { id: 'bar3', x: 46, z: -6 },
+    { id: 'bar4', x: -24, z: -18 },
+    { id: 'bar5', x: -62, z: -54 },
+    { id: 'bar6', x: 52, z: 24 },
+    { id: 'bar7', x: 74, z: 62 },
+    { id: 'bar8', x: -72, z: 62 },
+    { id: 'bar9', x: -82, z: 14 }
+  ];
+  barrelSpots.forEach(b => {
+    barrels.set(b.id, {
+      id: b.id, x: b.x, y: terrain.getHeight(b.x, b.z), z: b.z,
+      alive: true, respawnAt: 0
+    });
+  });
+}
+
+function stepFunWorld(dt, now) {
+  // 1. Respawn exploded fuel barrels after 25s
+  for (const b of barrels.values()) {
+    if (!b.alive && now >= b.respawnAt) {
+      b.alive = true;
+      b.respawnAt = 0;
+      io.emit('barrelRespawned', b);
+    }
+  }
+
+  // 2. Check armed hunting traps against wildlife & rival PvP players!
+  for (const [tid, trap] of traps.entries()) {
+    if (!trap.armed) continue;
+    let triggered = false;
+
+    // Wildlife check
+    for (const a of animals.values()) {
+      if (a.state === 'dead' || a.species === 'eagle') continue;
+      if (Math.hypot(a.x - trap.x, a.z - trap.z) <= 1.65) {
+        triggered = true;
+        trap.armed = false;
+        traps.delete(tid);
+        const owner = players.get(trap.ownerId);
+        const ownerSock = owner ? io.sockets.sockets.get(owner.id) : null;
+        io.emit('trapTriggered', { id: tid, x: trap.x, y: trap.y, z: trap.z, victimName: a.species, ownerId: trap.ownerId });
+        io.emit('animalWounded', { x: a.x, y: a.y, z: a.z, heavy: true });
+        a.bleeding = true;
+        a.bleedTimer = Math.max(a.bleedTimer || 0, 14);
+        a.speed = 0;
+        if (owner && ownerSock) {
+          applyAnimalDamage(owner, ownerSock, a, 'rifle', true, 1.0);
+        } else {
+          a.hp = Math.max(0, a.hp - 95);
+        }
+        break;
+      }
+    }
+    if (triggered) continue;
+
+    // Rival PvP player check (outside Camp Safe Zone & not the trap owner!)
+    for (const p of players.values()) {
+      if (p.id === trap.ownerId || p.hp <= 0 || isInSafeZone(p.x, p.z) || now < (p.spawnShieldUntil || 0)) continue;
+      if (Math.hypot(p.x - trap.x, p.z - trap.z) <= 1.35) {
+        trap.armed = false;
+        traps.delete(tid);
+        p.hp = Math.max(0, p.hp - 55);
+        p.lastDamagedAt = now;
+        io.emit('trapTriggered', { id: tid, x: trap.x, y: trap.y, z: trap.z, victimName: p.name, ownerId: trap.ownerId });
+        io.emit('animalWounded', { x: p.x, y: p.y, z: p.z, heavy: true });
+        const vSock = io.sockets.sockets.get(p.id);
+        if (vSock) {
+          vSock.emit('playerDamaged', { hp: p.hp, damage: 55, knockX: 0, knockZ: 0, source: `${trap.ownerName}'s Bear Trap`, species: 'trap' });
+        }
+        if (p.hp <= 0) {
+          const owner = players.get(trap.ownerId) || { id: trap.ownerId, name: trap.ownerName, color: '#ef4444' };
+          eliminatePlayer(p, owner, 'trap', Math.round(Math.hypot((owner.x || trap.x) - p.x, (owner.z || trap.z) - p.z)), false);
+        }
+        break;
+      }
+    }
+  }
 }
 
 function isInSafeZone(x, z) {
@@ -921,6 +1021,7 @@ function serializePlayer(p) {
     state: p.state, aiming: !!p.aiming, crouching: !!p.crouching,
     weapon: p.weapon || 'rifle', hp: Math.round(p.hp),
     medkits: p.medkits ?? 2,
+    traps: p.traps ?? 3,
     wood: Math.round(p.wood || 0),
     score: p.score, streak: p.streak
   };
@@ -1063,9 +1164,9 @@ io.on('connection', (socket) => {
       x: spawn.x, y: spawn.y, z: spawn.z,
       yaw: Math.atan2(terrain.POND_CENTER.x - spawn.x, terrain.POND_CENTER.z - spawn.z),
       pitch: 0, state: 'idle', aiming: false, crouching: false,
-      weapon: 'rifle', hp: 100, medkits: 2, wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
+      weapon: 'rifle', hp: 100, medkits: 2, traps: 3, wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
       pvpKills: 0, deaths: 0, spawnShieldUntil: Date.now() + 4000,
-      lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0
+      lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0, lastTargetAt: 0
     };
     players.set(socket.id, player);
 
@@ -1076,6 +1177,9 @@ io.on('connection', (socket) => {
       animals: Array.from(animals.values()).map(serializeAnimalFull),
       outlaws: Array.from(outlaws.values()).map(serializeOutlaw),
       buildings: Array.from(buildings.values()),
+      vehicles: Array.from(vehicles.values()),
+      barrels: Array.from(barrels.values()),
+      traps: Array.from(traps.values()),
       supplyDrop: activeCrate,
       weather,
       leaderboard: getLeaderboard(),
@@ -1341,12 +1445,13 @@ io.on('connection', (socket) => {
     player.wood = Math.min(2000, (player.wood || 0) + 150);
     player.hp = 100;
     player.medkits = 3;
+    player.traps = 3;
     persistPlayerProgress(player);
 
     io.emit('supplyDrop', null);
     io.emit('crateLooted', { crateId, looterId: player.id, looterName: player.name, looterColor: player.color });
     socket.emit('woodUpdate', { wood: player.wood });
-    socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits });
+    socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, traps: player.traps });
     io.emit('leaderboard', getLeaderboard());
     broadcastChat({
       id: `loot_${Date.now()}`, system: true, name: 'AIRDROP', color: '#fde047',
@@ -1502,6 +1607,143 @@ io.on('connection', (socket) => {
     });
   });
 
+  // === FUN WORLD INTERACTIONS: ATVs, Explosive Barrels, Shooting Range & Steel Bear Traps ===
+  socket.on('vehicleMount', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data || !data.id) return;
+    const v = vehicles.get(data.id);
+    if (!v) return;
+    if (v.driverId && v.driverId !== socket.id) {
+      socket.emit('buildFeedback', { ok: false, message: 'Another hunter is already driving this ATV!' });
+      return;
+    }
+    if (Math.hypot(player.x - v.x, player.z - v.z) > 6.5) return;
+    // Dismount any other vehicle this player was driving
+    for (const ov of vehicles.values()) {
+      if (ov.driverId === socket.id) { ov.driverId = null; ov.speed = 0; }
+    }
+    v.driverId = socket.id;
+    io.emit('vehicleUpdate', v);
+  });
+
+  socket.on('vehicleDismount', () => {
+    for (const v of vehicles.values()) {
+      if (v.driverId === socket.id) {
+        v.driverId = null;
+        v.speed = 0;
+        v.steer = 0;
+        io.emit('vehicleUpdate', v);
+      }
+    }
+  });
+
+  socket.on('vehicleSync', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data || !data.id) return;
+    const v = vehicles.get(data.id);
+    if (!v || v.driverId !== socket.id) return;
+    const x = clamp(Number(data.x) || v.x, -terrain.PLAYABLE_RADIUS + 4, terrain.PLAYABLE_RADIUS - 4);
+    const z = clamp(Number(data.z) || v.z, -terrain.PLAYABLE_RADIUS + 4, terrain.PLAYABLE_RADIUS - 4);
+    if (terrain.getHeight(x, z) < terrain.WATER_LEVEL - 0.6) return;
+    v.x = +x.toFixed(2);
+    v.z = +z.toFixed(2);
+    v.y = +(Number(data.y) || terrain.getHeight(x, z)).toFixed(2);
+    v.yaw = +(Number(data.yaw) || 0).toFixed(3);
+    v.speed = +clamp(Number(data.speed) || 0, -14, 28).toFixed(2);
+    v.steer = +clamp(Number(data.steer) || 0, -0.7, 0.7).toFixed(3);
+  });
+
+  socket.on('shootBarrel', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data || !data.id) return;
+    const b = barrels.get(data.id);
+    if (!b || !b.alive) return;
+    const now = Date.now();
+    b.alive = false;
+    b.respawnAt = now + 25000;
+    io.emit('barrelExploded', { id: b.id, x: b.x, y: b.y, z: b.z, shooterId: player.id, shooterName: player.name });
+    alertWildlifeFromGunshot(b.x, b.z, player.id, 1.8);
+
+    // Blast damage to nearby wildlife (within 12m!)
+    for (const a of animals.values()) {
+      if (a.state === 'dead') continue;
+      const d = Math.hypot(a.x - b.x, a.z - b.z);
+      if (d <= 12) {
+        applyAnimalDamage(player, socket, a, 'sniper', d <= 6.5, 1.0);
+      }
+    }
+    // Blast damage to nearby players outside Safe Zone (including risky close-range shooters!)
+    for (const p of players.values()) {
+      if (p.hp <= 0 || isInSafeZone(p.x, p.z)) continue;
+      const d = Math.hypot(p.x - b.x, p.z - b.z);
+      if (d <= 9.5) {
+        const dmg = Math.round(clamp(1 - d / 10, 0.25, 1) * 95);
+        p.hp = Math.max(0, p.hp - dmg);
+        p.lastDamagedAt = now;
+        const pSock = io.sockets.sockets.get(p.id);
+        if (pSock) {
+          pSock.emit('playerDamaged', {
+            hp: p.hp, damage: dmg,
+            knockX: (p.x - b.x) / Math.max(0.5, d),
+            knockZ: (p.z - b.z) / Math.max(0.5, d),
+            source: 'Fuel Barrel Explosion', species: 'explosion'
+          });
+        }
+        if (p.hp <= 0) {
+          eliminatePlayer(p, player, 'explosion', Math.round(d), false);
+        }
+      }
+    }
+  });
+
+  socket.on('shootTarget', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+    const now = Date.now();
+    if (now - (player.lastTargetAt || 0) < 220) return;
+    player.lastTargetAt = now;
+    const dist = clamp(Math.round(Number(data.distance) || 20), 5, 220);
+    const bullseye = !!data.bullseye;
+    const pts = bullseye ? Math.round(25 + dist * 0.35) : Math.round(10 + dist * 0.15);
+    player.score += pts;
+    persistPlayerProgress(player);
+    io.emit('targetHit', {
+      shooterId: player.id, shooterName: player.name,
+      targetIdx: Number(data.targetIdx) || 0,
+      distance: dist, bullseye, points: pts
+    });
+    io.emit('leaderboard', getLeaderboard());
+  });
+
+  socket.on('placeTrap', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+    if ((player.traps ?? 0) <= 0) {
+      socket.emit('buildFeedback', { ok: false, message: 'No Steel Bear Traps left! Claim a Supply Drop to restock.' });
+      return;
+    }
+    if (traps.size >= 24) {
+      socket.emit('buildFeedback', { ok: false, message: 'Max hunting traps active in the forest!' });
+      return;
+    }
+    const x = clamp(Number(data.x) || player.x, -terrain.PLAYABLE_RADIUS + 4, terrain.PLAYABLE_RADIUS - 4);
+    const z = clamp(Number(data.z) || player.z, -terrain.PLAYABLE_RADIUS + 4, terrain.PLAYABLE_RADIUS - 4);
+    if (Math.hypot(x - player.x, z - player.z) > 6.5) return;
+    if (terrain.isWater(x, z, 0.3)) {
+      socket.emit('buildFeedback', { ok: false, message: 'Cannot set a bear trap underwater!' });
+      return;
+    }
+    player.traps--;
+    const trap = {
+      id: `t${nextTrapId++}`,
+      x: +x.toFixed(2), y: +terrain.getHeight(x, z).toFixed(2), z: +z.toFixed(2),
+      ownerId: player.id, ownerName: player.name, armed: true
+    };
+    traps.set(trap.id, trap);
+    io.emit('trapPlaced', trap);
+    socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, traps: player.traps, silent: true });
+  });
+
   socket.on('chatMessage', (data) => {
     const player = players.get(socket.id);
     if (!player || !data) return;
@@ -1518,6 +1760,14 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     fishingSessions.delete(socket.id);
+    for (const v of vehicles.values()) {
+      if (v.driverId === socket.id) {
+        v.driverId = null;
+        v.speed = 0;
+        v.steer = 0;
+        io.emit('vehicleUpdate', v);
+      }
+    }
     const player = players.get(socket.id);
     if (!player) return;
     persistPlayerProgress(player);
@@ -1543,6 +1793,7 @@ setInterval(() => {
   stepFishing(now);
   stepWildlife(TICK_DT);
   stepOutlawsAndDrops(TICK_DT, now);
+  stepFunWorld(TICK_DT, now);
 
   if (players.size === 0) return;
 
@@ -1551,6 +1802,11 @@ setInterval(() => {
 
   const outlawSnapshot = [];
   for (const o of outlaws.values()) outlawSnapshot.push(serializeOutlaw(o));
+
+  const vehicleSnapshot = [];
+  for (const v of vehicles.values()) {
+    vehicleSnapshot.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, steer: v.steer, driverId: v.driverId });
+  }
 
   let animalSnapshot = null;
   if (tickCount % 2 === 0) {
@@ -1571,6 +1827,7 @@ setInterval(() => {
     c: activeCrate ? { id: activeCrate.id, x: activeCrate.x, y: +activeCrate.y.toFixed(2), z: activeCrate.z, landed: activeCrate.landed } : null,
     p: playerSnapshot,
     o: outlawSnapshot,
+    v: vehicleSnapshot,
     a: animalSnapshot
   });
 }, Math.round(1000 / TICK_RATE));
