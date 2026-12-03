@@ -4225,9 +4225,13 @@ function renderShopModal() {
     if (equipped) { btnClass = 'equipped-btn'; btnLabel = '✓ Equipped'; }
     else if (owned && item.cat === 'outfit') { btnClass = 'owned-btn'; btnLabel = 'Equip Outfit'; }
     else if (owned && item.cat === 'upgrade') { btnClass = 'equipped-btn'; btnLabel = '✓ Active Upgrade'; }
+    let stockTag = '';
+    if (item.id === 'trap_pack') stockTag = ` • Holding: ${state.traps ?? 0}`;
+    else if (item.id === 'medkit_pack') stockTag = ` • Holding: ${state.medkits ?? 0}`;
+    else if (item.id === 'wood_crate') stockTag = ` • Holding: ${state.wood ?? 0}`;
     card.innerHTML = `
       <div>
-        <div class="shop-item-top"><span class="shop-ico">${item.icon}</span><div><div class="shop-name">${item.name}</div><div class="shop-cat">${item.cat}</div></div></div>
+        <div class="shop-item-top"><span class="shop-ico">${item.icon}</span><div><div class="shop-name">${item.name}</div><div class="shop-cat">${item.cat}${stockTag}</div></div></div>
         <div class="shop-desc">${item.desc}</div>
       </div>
       <button class="shop-buy-btn ${btnClass}">${btnLabel}</button>
@@ -5163,6 +5167,7 @@ socket.on('medkitUsed', (evt) => {
   medkitCountEl.textContent = String(state.medkits);
   medkitSlotEl.classList.toggle('empty', state.medkits <= 0);
   if (typeof evt.traps === 'number') { state.traps = evt.traps; updateTrapUI(); }
+  if (state.shopOpen) renderShopModal();
   if (!evt.silent) {
     sound.playBandage();
     showScorePopup(`✚ BANDAGED (+55 HP) • ${state.medkits} Medkits left`);

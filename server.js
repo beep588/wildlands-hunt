@@ -77,6 +77,8 @@ function persistPlayerProgress(player) {
   rec.score = Math.max(rec.score || 0, player.score || 0);
   rec.wood = Math.round(player.wood || 0);
   rec.coins = Math.round(player.coins || 0);
+  rec.traps = Math.max(0, Math.round(player.traps ?? 3));
+  rec.medkits = Math.max(0, Math.round(player.medkits ?? 2));
   rec.outfit = player.outfit || 'default';
   if (Array.isArray(player.ownedItems)) rec.ownedItems = [...player.ownedItems];
   if (Array.isArray(player.trophies)) rec.trophies = [...player.trophies];
@@ -269,8 +271,8 @@ function broadcastChat(entry) {
 }
 
 const SHOP_ITEMS = [
-  { id: 'medkit_pack', name: 'Field Medkit Pack', cat: 'supply', cost: 40, icon: '✚', desc: 'Refill Medkits (3/3) & heal to 100 HP' },
-  { id: 'trap_pack', name: 'Steel Bear Traps', cat: 'supply', cost: 45, icon: '⚙', desc: 'Restock 3 Steel Bear Traps' },
+  { id: 'medkit_pack', name: 'Field Medkit Pack', cat: 'supply', cost: 40, icon: '✚', desc: 'Add +3 Field Medkits & heal to 100 HP' },
+  { id: 'trap_pack', name: 'Steel Bear Traps', cat: 'supply', cost: 45, icon: '⚙', desc: 'Add +3 Steel Bear Traps to your pack' },
   { id: 'wood_crate', name: 'Timber Lumber Crate', cat: 'supply', cost: 60, icon: '🪵', desc: 'Instant +250 Wood for building' },
   { id: 'firework_show', name: 'Firework Barrage', cat: 'supply', cost: 35, icon: '🎆', desc: 'Launch 5 celebratory sky fireworks!' },
   { id: 'boots', name: 'Alpine Trail Boots', cat: 'upgrade', cost: 180, icon: '🥾', desc: 'Permanent +22% run speed & stamina' },
@@ -1334,7 +1336,10 @@ io.on('connection', (socket) => {
       x: spawn.x, y: spawn.y, z: spawn.z,
       yaw: Math.atan2(terrain.POND_CENTER.x - spawn.x, terrain.POND_CENTER.z - spawn.z),
       pitch: 0, state: 'idle', aiming: false, crouching: false,
-      weapon: 'rifle', hp: 100, medkits: 2, traps: 3, safeMode: false,
+      weapon: 'rifle', hp: 100,
+      medkits: typeof userRec.medkits === 'number' ? userRec.medkits : 2,
+      traps: typeof userRec.traps === 'number' ? userRec.traps : 3,
+      safeMode: false,
       coins: startingCoins,
       outfit: userRec.outfit || 'default',
       ownedItems: Array.isArray(userRec.ownedItems) ? [...userRec.ownedItems] : [],
@@ -1617,6 +1622,7 @@ io.on('connection', (socket) => {
     }
     player.medkits--;
     player.hp = Math.min(100, player.hp + 55);
+    persistPlayerProgress(player);
     socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits });
   });
 
@@ -1629,11 +1635,11 @@ io.on('connection', (socket) => {
     activeCrate = null;
     nextCrateAt = Date.now() + 70000;
     player.score += 300;
-    player.wood = Math.min(2000, (player.wood || 0) + 150);
+    player.wood = Math.min(9999, (player.wood || 0) + 150);
     awardCoins(player, socket, 180);
     player.hp = 100;
-    player.medkits = 3;
-    player.traps = 3;
+    player.medkits = Math.min(99, (player.medkits || 0) + 2);
+    player.traps = Math.min(999, (player.traps || 0) + 3);
     persistPlayerProgress(player);
 
     io.emit('supplyDrop', null);
@@ -1707,8 +1713,8 @@ io.on('connection', (socket) => {
             player.pvpKills = (player.pvpKills || 0) + 1;
             player.streak = Math.min(5, (player.streak || 0) + 1);
             player.lastKillAt = now;
-            player.wood = Math.min(2000, (player.wood || 0) + 50);
-            player.medkits = Math.min(3, (player.medkits || 0) + 1);
+            player.wood = Math.min(9999, (player.wood || 0) + 50);
+            player.medkits = Math.min(99, (player.medkits || 0) + 1);
             persistPlayerProgress(player);
             socket.emit('woodUpdate', { wood: player.wood });
             socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, silent: true });
@@ -1744,8 +1750,8 @@ io.on('connection', (socket) => {
             player.score += pts;
             player.streak = Math.min(5, (player.streak || 0) + 1);
             player.lastKillAt = now;
-            player.wood = Math.min(2000, (player.wood || 0) + 60);
-            player.medkits = Math.min(3, (player.medkits || 0) + 1);
+            player.wood = Math.min(9999, (player.wood || 0) + 60);
+            player.medkits = Math.min(99, (player.medkits || 0) + 1);
             persistPlayerProgress(player);
             socket.emit('woodUpdate', { wood: player.wood });
             socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, silent: true });
@@ -1912,7 +1918,7 @@ io.on('connection', (socket) => {
       socket.emit('buildFeedback', { ok: false, message: 'No Steel Bear Traps left! Claim a Supply Drop to restock.' });
       return;
     }
-    if (traps.size >= 24) {
+    if (traps.size >= 150) {
       socket.emit('buildFeedback', { ok: false, message: 'Max hunting traps active in the forest!' });
       return;
     }
@@ -1924,6 +1930,7 @@ io.on('connection', (socket) => {
       return;
     }
     player.traps--;
+    persistPlayerProgress(player);
     const trap = {
       id: `t${nextTrapId++}`,
       x: +x.toFixed(2), y: +terrain.getHeight(x, z).toFixed(2), z: +z.toFixed(2),
@@ -2000,10 +2007,10 @@ io.on('connection', (socket) => {
     c.alive = false;
     c.respawnAt = Date.now() + 45000;
     player.score += 200;
-    player.wood = Math.min(2000, (player.wood || 0) + 100);
+    player.wood = Math.min(9999, (player.wood || 0) + 100);
     awardCoins(player, socket, 150);
-    player.medkits = Math.min(3, (player.medkits || 0) + 1);
-    player.traps = Math.min(3, (player.traps || 0) + 1);
+    player.medkits = Math.min(99, (player.medkits || 0) + 1);
+    player.traps = Math.min(999, (player.traps || 0) + 1);
     persistPlayerProgress(player);
     io.emit('chestLooted', { id: c.id, looterId: player.id, looterName: player.name, x: c.x, y: c.y, z: c.z });
     socket.emit('woodUpdate', { wood: player.wood });
@@ -2143,6 +2150,7 @@ io.on('connection', (socket) => {
     }
 
     player.coins -= item.cost;
+    let purchaseMsg = `Purchased ${item.name}!`;
     if (item.cat === 'upgrade' || item.cat === 'outfit') {
       if (!Array.isArray(player.ownedItems)) player.ownedItems = [];
       player.ownedItems.push(item.id);
@@ -2151,14 +2159,17 @@ io.on('connection', (socket) => {
         io.emit('playerOutfit', { id: player.id, outfit: player.outfit });
       }
     } else if (item.id === 'medkit_pack') {
-      player.medkits = 3;
+      player.medkits = Math.min(99, (player.medkits || 0) + 3);
       player.hp = 100;
+      purchaseMsg = `Purchased +3 Field Medkits! (Now holding ${player.medkits})`;
       socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, traps: player.traps, silent: true });
     } else if (item.id === 'trap_pack') {
-      player.traps = 3;
+      player.traps = Math.min(999, (player.traps || 0) + 3);
+      purchaseMsg = `Purchased +3 Steel Bear Traps! (Now holding ${player.traps})`;
       socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, traps: player.traps, silent: true });
     } else if (item.id === 'wood_crate') {
-      player.wood = Math.min(2000, (player.wood || 0) + 250);
+      player.wood = Math.min(9999, (player.wood || 0) + 250);
+      purchaseMsg = `Purchased +250 Wood! (Now holding ${player.wood})`;
       socket.emit('woodUpdate', { wood: player.wood });
     } else if (item.id === 'firework_show') {
       const palettes = [[0xfef08a, 0xf97316, 0xef4444], [0x38bdf8, 0xa78bfa, 0xf472b6], [0x4ade80, 0xfde047, 0x22d3ee]];
@@ -2179,7 +2190,7 @@ io.on('connection', (socket) => {
       coins: player.coins,
       ownedItems: player.ownedItems,
       outfit: player.outfit,
-      message: `Purchased ${item.name}!`
+      message: purchaseMsg
     });
   });
 
