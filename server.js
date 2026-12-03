@@ -157,16 +157,16 @@ let currentMap = 'pine'; // 'pine' | 'rocky'
 let worldObjects = terrain.generateWorldObjects();
 let fastestLap = null; // { name, time }
 
-// Population targets across all 8 wildlife species
+// Population targets across all 8 wildlife species (spread across the expanded 880x880 frontier!)
 const CAPS = {
-  deer: 12,
-  rabbit: 15,
-  bear: 5,
-  wolf: 6,
-  boar: 7,
-  moose: 4,
-  fox: 8,
-  eagle: 5
+  deer: 18,
+  rabbit: 20,
+  bear: 8,
+  wolf: 9,
+  boar: 10,
+  moose: 7,
+  fox: 11,
+  eagle: 7
 };
 
 const TICK_RATE = 20;
@@ -317,11 +317,11 @@ function spawnAnimal(species, opts = {}) {
   const isGolden = !!opts.isGolden;
 
   if (species === 'eagle') {
-    const orbitRadius = 35 + Math.random() * 88;
+    const orbitRadius = 55 + Math.random() * 145;
     const orbitAngle = Math.random() * Math.PI * 2;
-    const centerX = (Math.random() - 0.5) * 110;
-    const centerZ = (Math.random() - 0.5) * 110;
-    const altitude = 28 + Math.random() * 20;
+    const centerX = (Math.random() - 0.5) * 240;
+    const centerZ = (Math.random() - 0.5) * 240;
+    const altitude = 34 + Math.random() * 26;
     const animal = {
       id, species: 'eagle', isBuck: false, isGolden: false,
       variant: Math.floor(Math.random() * 2),
@@ -398,11 +398,11 @@ function initWildlife() {
   });
   spawnAnimal('deer', { isGolden: true });
 
-  // Spawn 3 Driveable Off-Road ATVs (2 right at Hunter's Camp + 1 at Timber Creek Cabin!)
+  // Spawn 3 Driveable Off-Road ATVs (spread cleanly at Hunter's Camp + outside Timber Creek Cabin!)
   const atvSpawns = [
-    { id: 'atv1', name: 'Forest 4x4 ATV', color: '#2d6a4f', x: -7.5, z: 8.5, yaw: 0.45 },
-    { id: 'atv2', name: 'Blaze Orange ATV', color: '#ea580c', x: 10.5, z: 9.0, yaw: -0.65 },
-    { id: 'atv3', name: 'Timber Tan ATV', color: '#b48a54', x: -69.5, z: -59.5, yaw: 0.9 }
+    { id: 'atv1', name: 'Forest 4x4 ATV', color: '#2d6a4f', x: -14.0, z: 14.0, yaw: 0.45 },
+    { id: 'atv2', name: 'Blaze Orange ATV', color: '#ea580c', x: 18.0, z: 16.0, yaw: -0.65 },
+    { id: 'atv3', name: 'Timber Tan ATV', color: '#b48a54', x: -154.0, z: -134.0, yaw: 0.9 }
   ];
   atvSpawns.forEach(s => {
     vehicles.set(s.id, {
@@ -412,17 +412,17 @@ function initWildlife() {
     });
   });
 
-  // Spawn 9 Explosive Red Fuel Barrels (Shooting Range + Wilderness Trails!)
+  // Spawn 9 Explosive Red Fuel Barrels (Expanded Shooting Range + Wide Wilderness Trails!)
   const barrelSpots = [
-    { id: 'bar1', x: 24, z: 4 },
-    { id: 'bar2', x: 34, z: -1 },
-    { id: 'bar3', x: 46, z: -6 },
-    { id: 'bar4', x: -24, z: -18 },
-    { id: 'bar5', x: -62, z: -54 },
-    { id: 'bar6', x: 52, z: 24 },
-    { id: 'bar7', x: 74, z: 62 },
-    { id: 'bar8', x: -72, z: 62 },
-    { id: 'bar9', x: -82, z: 14 }
+    { id: 'bar1', x: 40, z: 8 },
+    { id: 'bar2', x: 58, z: -2 },
+    { id: 'bar3', x: 78, z: -10 },
+    { id: 'bar4', x: -58, z: -42 },
+    { id: 'bar5', x: -140, z: -118 },
+    { id: 'bar6', x: 115, z: 52 },
+    { id: 'bar7', x: 168, z: 138 },
+    { id: 'bar8', x: -155, z: 132 },
+    { id: 'bar9', x: -180, z: 32 }
   ];
   barrelSpots.forEach(b => {
     barrels.set(b.id, {
@@ -431,15 +431,15 @@ function initWildlife() {
     });
   });
 
-  // Spawn 7 Hidden Golden Wilderness Treasure Chests (including inside the Waterfall Crystal Cave!)
+  // Spawn 7 Hidden Golden Wilderness Treasure Chests (spread across the entire 880x880 valley!)
   const chestSpots = [
-    { id: 'ch1', x: -12, z: -24 },   // Pine hollow north of camp
-    { id: 'ch2', x: 56, z: -44 },    // Far Emerald Pond shore
-    { id: 'ch3', x: -84, z: -76 },   // Behind Timber Creek Cabin
-    { id: 'ch4', x: 102, z: 86 },    // Eagle Peak cliff nook
-    { id: 'ch5', x: -92, z: 72 },    // Inside Whispering Stone Ruins
-    { id: 'ch6', x: -30, z: -90 },   // Under Pine Canopy Treehouse
-    { id: 'ch7', x: -48, z: 41 }     // Deep inside the Hidden Waterfall Crystal Cave!
+    { id: 'ch1', x: -28, z: -54 },     // Pine hollow north of camp
+    { id: 'ch2', x: 118, z: -98 },     // Far Emerald Pond / Glacial Lake shore
+    { id: 'ch3', x: -178, z: -158 },   // Behind Timber Creek Cabin
+    { id: 'ch4', x: 220, z: 184 },     // Eagle Peak / Granite Summit cliff nook
+    { id: 'ch5', x: -198, z: 158 },    // Inside Whispering Stone Ruins
+    { id: 'ch6', x: -64, z: -192 },    // Under Pine Canopy Treehouse
+    { id: 'ch7', x: -118, z: 90 }      // Deep inside the Hidden Waterfall Crystal Cave!
   ];
   chestSpots.forEach(c => {
     chests.set(c.id, {
@@ -571,7 +571,7 @@ function stepOutlawsAndDrops(dt, now) {
       nextCrateAt = now + 55000;
     }
   } else if (players.size > 0 && now >= nextCrateAt) {
-    const pos = getRandomSpawnPoint(38, 128);
+    const pos = getRandomSpawnPoint(65, 285);
     activeCrate = {
       id: `c${nextCrateId++}`,
       x: +pos.x.toFixed(2),

@@ -1935,9 +1935,9 @@ renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const fog = new THREE.FogExp2(0x9ec0b5, 0.0052);
+const fog = new THREE.FogExp2(0x9ec0b5, 0.0028);
 scene.fog = fog;
-const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 520);
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 920);
 scene.add(camera);
 // Single permanent reusable FX PointLight (explosions / ATV headlights) — zero dynamic shader recompiles!
 const dynamicFxLight = new THREE.PointLight(0xff9933, 0, 36, 1.5);
@@ -1952,7 +1952,7 @@ const skyUniforms = {
 };
 
 const skyDome = new THREE.Mesh(
-  new THREE.SphereGeometry(420, 32, 20),
+  new THREE.SphereGeometry(820, 32, 20),
   new THREE.ShaderMaterial({
     uniforms: skyUniforms, side: THREE.BackSide, depthWrite: false,
     vertexShader: `varying vec3 vWorldDir; void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vWorldDir = normalize(position); gl_Position = projectionMatrix * viewMatrix * wp; }`,
@@ -1996,7 +1996,7 @@ scene.add(sunLight.target);
 // Terrain Mesh (smooth 128x128 grid supporting live Pine Valley <-> Rocky Mountain Peaks switching!)
 let worldObjects = T.generateWorldObjects();
 const grassTex = createGrassTexture();
-const terrainGeo = new THREE.PlaneGeometry(T.WORLD_SIZE, T.WORLD_SIZE, 128, 128);
+const terrainGeo = new THREE.PlaneGeometry(T.WORLD_SIZE, T.WORLD_SIZE, 144, 144);
 terrainGeo.rotateX(-Math.PI / 2);
 
 const posAttr = terrainGeo.attributes.position;
@@ -2216,13 +2216,13 @@ const mapLandmarkSnaps = []; // { obj, x, z, yOff, dataObj }
   scene.add(reedInst);
 
   const randG = T.mulberry32(88421);
-  const tuftCount = 1050;
+  const tuftCount = 1350;
   const bladeGeo = new THREE.ConeGeometry(0.14, 0.78, 6); bladeGeo.translate(0, 0.35, 0);
   const grassInst = new THREE.InstancedMesh(bladeGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), tuftCount);
   const baseG = new THREE.Color(0x63893f);
   let placed = 0;
-  for (let tries = 0; tries < 4000 && placed < tuftCount; tries++) {
-    const a = randG() * Math.PI * 2; const r = 6 + Math.sqrt(randG()) * 145;
+  for (let tries = 0; tries < 5500 && placed < tuftCount; tries++) {
+    const a = randG() * Math.PI * 2; const r = 12 + Math.sqrt(randG()) * 320;
     const x = Math.cos(a) * r; const z = Math.sin(a) * r;
     if (T.isWater(x, z, 0.75)) continue;
     const y = T.getHeight(x, z); if (y > 14) continue;
@@ -2627,23 +2627,23 @@ const shootingTargets = [];
   const zipDefs = [
     {
       name: 'Eagle Peak Mega-Zipline',
-      start: new THREE.Vector3(peakInfo.x - 1.5, peakInfo.y + 3.2, peakInfo.z - 1.5),
-      end: new THREE.Vector3(12, T.getHeight(12, 12) + 2.5, 12)
+      start: new THREE.Vector3(peakInfo.x - 1.5, peakInfo.y + 3.4, peakInfo.z - 1.5),
+      end: new THREE.Vector3(24, T.getHeight(24, 24) + 2.6, 24)
     },
     {
       name: 'Camp Tower Meadow Zip',
       start: new THREE.Vector3(campTw.x + 1.4, campTw.y + (campTw.deckH || 5.1) + 2.5, campTw.z - 1.4),
-      end: new THREE.Vector3(14, T.getHeight(14, -4) + 2.5, -4)
+      end: new THREE.Vector3(26, T.getHeight(26, -10) + 2.6, -10)
     },
     {
       name: 'Pondside Canopy Zipline',
-      start: new THREE.Vector3(pondTh.x - 2.0, pondTh.y + (pondTh.deckH || 5.0) + 2.6, pondTh.z + 1.0),
-      end: new THREE.Vector3(campTh.x + 1.5, campTh.y + (campTh.deckH || 4.8) + 2.2, campTh.z - 1.0)
+      start: new THREE.Vector3(pondTh.x - 2.0, pondTh.y + (pondTh.deckH || 5.4) + 2.6, pondTh.z + 1.0),
+      end: new THREE.Vector3(campTh.x + 1.5, campTh.y + (campTh.deckH || 5.0) + 2.2, campTh.z - 1.0)
     },
     {
       name: 'Timber Creek Express Zip',
-      start: new THREE.Vector3(northTw.x + 1.2, northTw.y + (northTw.deckH || 5.3) + 2.6, northTw.z + 1.2),
-      end: new THREE.Vector3(-12, T.getHeight(-12, -8) + 2.6, -8)
+      start: new THREE.Vector3(northTw.x + 1.2, northTw.y + (northTw.deckH || 5.5) + 2.6, northTw.z + 1.2),
+      end: new THREE.Vector3(-24, T.getHeight(-24, -16) + 2.6, -16)
     }
   ];
 
@@ -2691,11 +2691,11 @@ const shootingTargets = [];
   const rimMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
 
   const rangeSpots = [
-    { x: 22, z: 6, rotY: -1.45 },
-    { x: 34, z: 8, rotY: -1.42 },
-    { x: 48, z: 12, rotY: -1.38 },
-    { x: 66, z: 16, rotY: -1.36 },
-    { x: 90, z: 20, rotY: -1.34 }
+    { x: 36, z: 10, rotY: -1.45 },
+    { x: 56, z: 14, rotY: -1.42 },
+    { x: 82, z: 20, rotY: -1.38 },
+    { x: 112, z: 28, rotY: -1.36 },
+    { x: 150, z: 36, rotY: -1.34 }
   ];
   rangeSpots.forEach((sp, idx) => {
     const gy = T.getHeight(sp.x, sp.z);
@@ -2749,7 +2749,7 @@ const fireworks = [];
 const pondBoat = {
   mesh: new THREE.Group(),
   speed: 0, yaw: 0.72,
-  x: 11.2, z: -17.8
+  x: 45.0, z: -55.0
 };
 {
   // 1. Realistic Smooth Carved Wooden Rowboat moored by Emerald Pond Dock!
@@ -2782,9 +2782,9 @@ const pondBoat = {
   const rampDeckMat = new THREE.MeshStandardMaterial({ color: 0x9c6e44, roughness: 0.84 });
   const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   const rampDefs = [
-    { name: 'Meadow Mega-Ramp', x: 18, z: 18, rotY: -0.68, len: 8.6, width: 4.4, height: 2.75 },
-    { name: 'Pond Cove Jump', x: 3, z: -21, rotY: 2.55, len: 7.8, width: 4.2, height: 2.4 },
-    { name: 'Timber Ridge Ramp', x: -42, z: -32, rotY: 0.85, len: 8.4, width: 4.4, height: 2.7 }
+    { name: 'Meadow Mega-Ramp', x: 38, z: 36, rotY: -0.68, len: 9.2, width: 4.6, height: 2.9 },
+    { name: 'Pond Cove Jump', x: 18, z: -50, rotY: 2.55, len: 8.4, width: 4.4, height: 2.6 },
+    { name: 'Timber Ridge Ramp', x: -92, z: -68, rotY: 0.85, len: 9.0, width: 4.6, height: 2.85 }
   ];
   rampDefs.forEach(rd => {
     const gy = T.getHeight(rd.x, rd.z);
@@ -2819,9 +2819,9 @@ const pondBoat = {
   const geyserRockMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x8e9390, roughness: 0.92 });
   const geyserPoolMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.82 });
   const geyserSpots = [
-    { name: 'Camp Thermal Geyser', x: 0, z: 22 },
-    { name: 'Emerald Hot Spring', x: 42, z: -52 },
-    { name: 'Ruins Sky Geyser', x: -74, z: 58 }
+    { name: 'Camp Thermal Geyser', x: 0, z: 42 },
+    { name: 'Emerald Hot Spring', x: 96, z: -116 },
+    { name: 'Ruins Sky Geyser', x: -158, z: 126 }
   ];
   geyserSpots.forEach(gs => {
     const gy = T.getHeight(gs.x, gs.z);
@@ -2843,7 +2843,7 @@ const chestsMap = new Map();
 const clayDiscs = [];
 let skeetWaveHits = 0;
 let skeetWaveTotal = 0;
-const SKEET_MACHINE = { x: 14.5, z: 5.0, y: T.getHeight(14.5, 5.0) };
+const SKEET_MACHINE = { x: 24.5, z: 10.0, y: T.getHeight(24.5, 10.0) };
 
 // Build Clay Skeet Launcher Machine right at Hunter's Camp Shooting Range!
 {
@@ -3011,8 +3011,8 @@ let waterfallMesh = null;
 const hotAirBalloon = {
   mesh: new THREE.Group(),
   flame: null,
-  x: -14, y: T.getHeight(-14, -10), z: -10,
-  velY: 0, homeX: -14, homeZ: -10
+  x: -26, y: T.getHeight(-26, -22), z: -22,
+  velY: 0, homeX: -26, homeZ: -22
 };
 
 // 1. Hidden Walk-In Mountain Cave & Rushing Waterfall (-48, 38)
@@ -3124,9 +3124,9 @@ function buildHorseMesh(coatHex, maneHex) {
 }
 {
   const horseDefs = [
-    { name: 'Chestnut Stallion', coat: 0x7c3f1d, mane: 0x26150c, x: 11, z: -8 },
-    { name: 'Palomino Mustang', coat: 0xd4a359, mane: 0xf8f1dc, x: -38, z: -22 },
-    { name: 'Alpine Dapple Grey', coat: 0x9ca3af, mane: 0x374151, x: 44, z: 18 }
+    { name: 'Chestnut Stallion', coat: 0x7c3f1d, mane: 0x26150c, x: 26, z: -18 },
+    { name: 'Palomino Mustang', coat: 0xd4a359, mane: 0xf8f1dc, x: -88, z: -52 },
+    { name: 'Alpine Dapple Grey', coat: 0x9ca3af, mane: 0x374151, x: 108, z: 42 }
   ];
   horseDefs.forEach(hd => {
     const built = buildHorseMesh(hd.coat, hd.mane);
@@ -3191,12 +3191,12 @@ function buildHorseMesh(coatHex, maneHex) {
   const bannerMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
   const startMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   const cpDefs = [
-    { x: 14, z: 16, rotY: -0.55 },
-    { x: 42, z: 16, rotY: -1.45 },
-    { x: 64, z: -6, rotY: -2.4 },
-    { x: 38, z: -56, rotY: 2.1 },
-    { x: -24, z: -42, rotY: 0.8 },
-    { x: -24, z: 12, rotY: -0.25 }
+    { x: 26, z: 30, rotY: -0.55 },
+    { x: 98, z: 34, rotY: -1.45 },
+    { x: 148, z: -18, rotY: -2.4 },
+    { x: 84, z: -124, rotY: 2.1 },
+    { x: -56, z: -94, rotY: 0.8 },
+    { x: -56, z: 28, rotY: -0.25 }
   ];
   cpDefs.forEach((cp, idx) => {
     const gy = T.getHeight(cp.x, cp.z);
@@ -5878,7 +5878,7 @@ function resolveWorldCollisions(pos) {
 function renderRadar(elapsed) {
   const ctx = radarCtx;
   const w = radarCanvas.width, h = radarCanvas.height, cx = w / 2, cy = h / 2;
-  const range = 125;
+  const range = 220;
   const scale = (w * 0.46) / range;
 
   ctx.clearRect(0, 0, w, h);
@@ -6711,8 +6711,8 @@ function animate() {
         if (Math.hypot(dx, dz) < 2.2 || h.wanderTimer <= 0) {
           h.wanderTimer = 4 + Math.random() * 5;
           const a = Math.random() * Math.PI * 2;
-          const tx = THREE.MathUtils.clamp(h.x + Math.cos(a) * 18, -140, 140);
-          const tz = THREE.MathUtils.clamp(h.z + Math.sin(a) * 18, -140, 140);
+          const tx = THREE.MathUtils.clamp(h.x + Math.cos(a) * 32, -340, 340);
+          const tz = THREE.MathUtils.clamp(h.z + Math.sin(a) * 32, -340, 340);
           if (!T.isWater(tx, tz, 1.0)) { h.targetX = tx; h.targetZ = tz; }
           h.speed = 0;
         } else {
@@ -7156,8 +7156,8 @@ function animate() {
 
   updateDayCycle(state.worldTime, state.joined ? state.pos : camera.position);
 
-  // Dynamic Weather FX (Rain & Mist Fog)
-  const targetFog = state.weather === 'rain' ? 0.0095 : (state.weather === 'mist' ? 0.011 : 0.0052);
+  // Dynamic Weather FX (Rain & Mist Fog tuned for expanded 880x880 valley!)
+  const targetFog = state.weather === 'rain' ? 0.0055 : (state.weather === 'mist' ? 0.0068 : 0.0028);
   fog.density = THREE.MathUtils.lerp(fog.density, targetFog, Math.min(1, dt * 0.6));
   rainLines.visible = state.weather === 'rain';
   if (rainLines.visible) {
