@@ -114,6 +114,9 @@
           <span>🪵</span>
           <span id="wood-count">450</span>
         </div>
+        <div id="shop-btn" class="shop-pill" title="Click or press O to open the Wilderness Outfitter Shop">
+          <span>🪙</span><span id="coins-count">250</span> <b>Shop [O]</b>
+        </div>
         <div id="streak-pill" class="hidden">STREAK x1.25</div>
       </div>
 
@@ -247,14 +250,32 @@
       </div>
 
       <div class="controls-strip">
+        <span><b>O</b> Shop</span>
         <span><b>M</b> Rocky Mtn</span>
         <span><b>N</b> Thermal</span>
         <span><b>K</b> Grapple</span>
-        <span><b>Y</b> Guitar</span>
         <span><b>8</b> Photo</span>
         <span><b>P</b> Safe</span>
       </div>
     </section>
+  </div>
+
+  <!-- Wilderness Outfitter Shop Modal ([O] key or Camp Trading Post) -->
+  <div id="shop-modal" class="hidden">
+    <div class="shop-card glass-panel">
+      <div class="shop-header">
+        <div>
+          <h2>🏕 WILDERNESS OUTFITTER SHOP</h2>
+          <p class="shop-sub">Earn Coins by hunting, fishing, racing, photography & opening Treasure Chests!</p>
+        </div>
+        <div class="shop-wallet">
+          <span class="shop-bal">🪙 <b id="shop-coins-val">250</b></span>
+          <button id="shop-close-btn" type="button">✕ Close [O]</button>
+        </div>
+      </div>
+      <div id="shop-msg" class="shop-msg hidden"></div>
+      <div id="shop-grid" class="shop-grid"></div>
+    </div>
   </div>
 
   <!-- Join / Pause Menu Overlay -->

@@ -76,6 +76,9 @@ function persistPlayerProgress(player) {
   if (!rec) return;
   rec.score = Math.max(rec.score || 0, player.score || 0);
   rec.wood = Math.round(player.wood || 0);
+  rec.coins = Math.round(player.coins || 0);
+  rec.outfit = player.outfit || 'default';
+  if (Array.isArray(player.ownedItems)) rec.ownedItems = [...player.ownedItems];
   if (Array.isArray(player.trophies)) rec.trophies = [...player.trophies];
   scheduleSaveUsers();
 }
@@ -260,12 +263,35 @@ function broadcastChat(entry) {
   io.emit('chatMessage', entry);
 }
 
-function pickRandomFish() {
-  const total = FISH_TABLE.reduce((s, f) => s + f.weight, 0);
+const SHOP_ITEMS = [
+  { id: 'medkit_pack', name: 'Field Medkit Pack', cat: 'supply', cost: 40, icon: '✚', desc: 'Refill Medkits (3/3) & heal to 100 HP' },
+  { id: 'trap_pack', name: 'Steel Bear Traps', cat: 'supply', cost: 45, icon: '⚙', desc: 'Restock 3 Steel Bear Traps' },
+  { id: 'wood_crate', name: 'Timber Lumber Crate', cat: 'supply', cost: 60, icon: '🪵', desc: 'Instant +250 Wood for building' },
+  { id: 'firework_show', name: 'Firework Barrage', cat: 'supply', cost: 35, icon: '🎆', desc: 'Launch 5 celebratory sky fireworks!' },
+  { id: 'boots', name: 'Alpine Trail Boots', cat: 'upgrade', cost: 180, icon: '🥾', desc: 'Permanent +22% run speed & stamina' },
+  { id: 'hollow_point', name: 'Magnum Hollow-Points', cat: 'upgrade', cost: 240, icon: '🎯', desc: 'Permanent +35% weapon damage' },
+  { id: 'lucky_lure', name: 'Golden Master Lure', cat: 'upgrade', cost: 160, icon: '🐟', desc: '2x Legendary Golden Koi fishing odds' },
+  { id: 'turbo_atv', name: 'ATV Turbocharger', cat: 'upgrade', cost: 220, icon: '🏍', desc: 'Permanent +35% ATV top speed & jump!' },
+  { id: 'outfit_ranger', name: 'Alpine Park Ranger', cat: 'outfit', cost: 150, icon: '🤠', desc: 'Tactical forest jacket & golden badge' },
+  { id: 'outfit_ghillie', name: 'Woodland Ghillie Suit', cat: 'outfit', cost: 260, icon: '🌿', desc: 'Camo stealth hood (-30% animal spotting)' },
+  { id: 'outfit_gold', name: 'Golden Outfitter Coat', cat: 'outfit', cost: 400, icon: '👑', desc: 'Prestige gold-trimmed frontier outfit' }
+];
+const SHOP_MAP = new Map(SHOP_ITEMS.map(it => [it.id, it]));
+
+function awardCoins(player, socket, amount) {
+  if (!player || !amount) return;
+  player.coins = Math.min(999999, Math.round((player.coins || 0) + amount));
+  if (socket) socket.emit('coinsUpdate', { coins: player.coins, gained: Math.round(amount) });
+}
+
+function pickRandomFish(lucky = false) {
+  const weights = FISH_TABLE.map(f => lucky && (f.rarity === 'epic' || f.rarity === 'legendary') ? f.weight * 2.2 : f.weight);
+  const total = weights.reduce((s, w) => s + w, 0);
   let r = Math.random() * total;
-  for (const f of FISH_TABLE) {
-    r -= f.weight;
+  for (let i = 0; i < FISH_TABLE.length; i++) {
+    r -= weights[i];
     if (r <= 0) {
+      const f = FISH_TABLE[i];
       const lbs = +(f.minLb + Math.random() * (f.maxLb - f.minLb)).toFixed(1);
       return { ...f, lbs };
     }
@@ -854,12 +880,13 @@ function stepWildlife(dt) {
 
     for (const p of players.values()) {
       const dist = Math.hypot(animal.x - p.x, animal.z - p.z);
-      const detectRadius = isPredator
+      const stealthMult = p.outfit === 'outfit_ghillie' ? 0.7 : 1.0;
+      const detectRadius = (isPredator
         ? (p.state === 'run' ? 26 : 19)
         : p.state === 'run' ? (isDeerLike ? 34 : 26)
           : p.crouching ? (isDeerLike ? 11 : 9)
             : p.state === 'walk' ? (isDeerLike ? 21 : 16)
-              : (isDeerLike ? 14 : 11);
+              : (isDeerLike ? 14 : 11)) * stealthMult;
 
       if (dist < detectRadius && dist < closestDist) {
         closestDist = dist;
@@ -1062,6 +1089,8 @@ function serializePlayer(p) {
     medkits: p.medkits ?? 2,
     traps: p.traps ?? 3,
     safeMode: !!p.safeMode,
+    outfit: p.outfit || 'default',
+    coins: Math.round(p.coins || 0),
     wood: Math.round(p.wood || 0),
     score: p.score, streak: p.streak
   };
@@ -1083,6 +1112,9 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     damage = Math.round((isHeadshot ? 145 : 88) * pwr);
   }
 
+  if (Array.isArray(player.ownedItems) && player.ownedItems.includes('hollow_point')) {
+    damage = Math.round(damage * 1.35);
+  }
   hitAnimal.hp -= damage;
 
   if (hitAnimal.hp <= 0) {
@@ -1131,6 +1163,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
 
     player.score += points;
     player.wood = Math.min(2000, (player.wood || 0) + 30);
+    awardCoins(player, socket, Math.max(25, Math.round(points * 0.45)));
     const trophyKey = hitAnimal.isGolden ? 'golden_stag' : (['bear', 'moose', 'wolf', 'deer'].includes(sp) ? sp : null);
     if (trophyKey && Array.isArray(player.trophies) && !player.trophies.includes(trophyKey)) {
       player.trophies.push(trophyKey);
@@ -1204,12 +1237,19 @@ io.on('connection', (socket) => {
     const spawn = getPlayerSpawnPoint();
     const color = PLAYER_COLORS[colorIdx++ % PLAYER_COLORS.length];
 
+    const startingCoins = typeof userRec.coins === 'number'
+      ? userRec.coins
+      : Math.max(250, Math.round((userRec.score || 0) * 0.25));
     const player = {
       id: socket.id, email: userRec.email, name, color,
       x: spawn.x, y: spawn.y, z: spawn.z,
       yaw: Math.atan2(terrain.POND_CENTER.x - spawn.x, terrain.POND_CENTER.z - spawn.z),
       pitch: 0, state: 'idle', aiming: false, crouching: false,
-      weapon: 'rifle', hp: 100, medkits: 2, traps: 3, safeMode: false, trophies: Array.isArray(userRec.trophies) ? [...userRec.trophies] : [],
+      weapon: 'rifle', hp: 100, medkits: 2, traps: 3, safeMode: false,
+      coins: startingCoins,
+      outfit: userRec.outfit || 'default',
+      ownedItems: Array.isArray(userRec.ownedItems) ? [...userRec.ownedItems] : [],
+      trophies: Array.isArray(userRec.trophies) ? [...userRec.trophies] : [],
       wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
       pvpKills: 0, deaths: 0, spawnShieldUntil: Date.now() + 4000,
       lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0, lastTargetAt: 0, lastFireworkAt: 0, lastStuntAt: 0, lastRoastAt: 0, lastPhotoAt: 0, lastEmoteAt: 0
@@ -1221,6 +1261,8 @@ io.on('connection', (socket) => {
       mapId: currentMap,
       fastestLap,
       trophies: player.trophies,
+      shopItems: SHOP_ITEMS,
+      ownedItems: player.ownedItems,
       self: serializePlayer(player),
       players: Array.from(players.values()).map(serializePlayer),
       animals: Array.from(animals.values()).map(serializeAnimalFull),
@@ -1322,7 +1364,7 @@ io.on('connection', (socket) => {
       fishingSessions.delete(socket.id);
       io.emit('playerFishing', { playerId: socket.id, active: false });
 
-      const fish = pickRandomFish();
+      const fish = pickRandomFish(Array.isArray(player.ownedItems) && player.ownedItems.includes('lucky_lure'));
       let points = fish.points;
       const bonuses = [];
       if (activeEvent && activeEvent.species === 'fish') {
@@ -1331,6 +1373,7 @@ io.on('connection', (socket) => {
       }
       player.score += points;
       player.wood = Math.min(2000, (player.wood || 0) + 20);
+      awardCoins(player, socket, Math.max(20, Math.round(points * 0.45)));
       if (fish.rarity === 'legendary' && Array.isArray(player.trophies) && !player.trophies.includes('golden_koi')) {
         player.trophies.push('golden_koi');
         socket.emit('trophyUnlocked', { key: 'golden_koi', trophies: player.trophies });
@@ -1498,6 +1541,7 @@ io.on('connection', (socket) => {
     nextCrateAt = Date.now() + 70000;
     player.score += 300;
     player.wood = Math.min(2000, (player.wood || 0) + 150);
+    awardCoins(player, socket, 180);
     player.hp = 100;
     player.medkits = 3;
     player.traps = 3;
@@ -1868,6 +1912,7 @@ io.on('connection', (socket) => {
     c.respawnAt = Date.now() + 45000;
     player.score += 200;
     player.wood = Math.min(2000, (player.wood || 0) + 100);
+    awardCoins(player, socket, 150);
     player.medkits = Math.min(3, (player.medkits || 0) + 1);
     player.traps = Math.min(3, (player.traps || 0) + 1);
     persistPlayerProgress(player);
@@ -1886,6 +1931,7 @@ io.on('connection', (socket) => {
     const sweep = !!data.sweep;
     const pts = sweep ? 215 : 65;
     player.score += pts;
+    awardCoins(player, socket, sweep ? 90 : 30);
     persistPlayerProgress(player);
     socket.emit('skeetConfirmed', { points: pts, sweep });
     io.emit('leaderboard', getLeaderboard());
@@ -1939,6 +1985,7 @@ io.on('connection', (socket) => {
     const dist = clamp(Math.round(Number(data.distance) || 25), 2, 180);
     const bonus = isGolden ? 350 : (data.isAnimal ? (dist < 25 ? 140 : 90) : 35);
     player.score += bonus;
+    awardCoins(player, socket, Math.max(20, Math.round(bonus * 0.4)));
     persistPlayerProgress(player);
     socket.emit('photoScored', { subject, distance: dist, points: bonus, isGolden });
     io.emit('leaderboard', getLeaderboard());
@@ -1953,6 +2000,7 @@ io.on('connection', (socket) => {
     if (isRecord) fastestLap = { name: player.name, time: +lapTime.toFixed(2) };
     const pts = isRecord ? 450 : 300;
     player.score += pts;
+    awardCoins(player, socket, isRecord ? 200 : 120);
     persistPlayerProgress(player);
     io.emit('raceFinished', { racerId: player.id, racerName: player.name, time: +lapTime.toFixed(2), points: pts, isRecord, fastestLap });
     io.emit('leaderboard', getLeaderboard());
@@ -1966,6 +2014,82 @@ io.on('connection', (socket) => {
     player.lastEmoteAt = now;
     const kind = (data && data.kind === 'guitar') ? 'guitar' : 'wave';
     io.emit('emotePlayed', { id: player.id, name: player.name, color: player.color, kind, x: player.x, y: player.y, z: player.z });
+  });
+
+  // === WILDERNESS OUTFITTER SHOP (Buy Supplies, Upgrades & Outfits) ===
+  socket.on('shopBuy', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data || !data.itemId) return;
+    const item = SHOP_MAP.get(data.itemId);
+    if (!item) return;
+
+    const alreadyOwned = Array.isArray(player.ownedItems) && player.ownedItems.includes(item.id);
+    if (item.cat === 'outfit' && alreadyOwned) {
+      player.outfit = item.id;
+      persistPlayerProgress(player);
+      socket.emit('shopState', { coins: player.coins, ownedItems: player.ownedItems, outfit: player.outfit, message: `Equipped ${item.name}!` });
+      io.emit('playerOutfit', { id: player.id, outfit: player.outfit });
+      return;
+    }
+    if (item.cat === 'upgrade' && alreadyOwned) {
+      socket.emit('shopState', { coins: player.coins, ownedItems: player.ownedItems, outfit: player.outfit, message: `You already own ${item.name}!` });
+      return;
+    }
+    if ((player.coins || 0) < item.cost) {
+      socket.emit('shopState', { coins: player.coins, ownedItems: player.ownedItems, outfit: player.outfit, error: `Need ${item.cost} Coins! Hunt, fish, race, or find Treasure Chests to earn more.` });
+      return;
+    }
+
+    player.coins -= item.cost;
+    if (item.cat === 'upgrade' || item.cat === 'outfit') {
+      if (!Array.isArray(player.ownedItems)) player.ownedItems = [];
+      player.ownedItems.push(item.id);
+      if (item.cat === 'outfit') {
+        player.outfit = item.id;
+        io.emit('playerOutfit', { id: player.id, outfit: player.outfit });
+      }
+    } else if (item.id === 'medkit_pack') {
+      player.medkits = 3;
+      player.hp = 100;
+      socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, traps: player.traps, silent: true });
+    } else if (item.id === 'trap_pack') {
+      player.traps = 3;
+      socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, traps: player.traps, silent: true });
+    } else if (item.id === 'wood_crate') {
+      player.wood = Math.min(2000, (player.wood || 0) + 250);
+      socket.emit('woodUpdate', { wood: player.wood });
+    } else if (item.id === 'firework_show') {
+      const palettes = [[0xfef08a, 0xf97316, 0xef4444], [0x38bdf8, 0xa78bfa, 0xf472b6], [0x4ade80, 0xfde047, 0x22d3ee]];
+      for (let i = 0; i < 5; i++) {
+        setTimeout(() => {
+          io.emit('fireworkLaunched', {
+            x: +(player.x + (Math.random() - 0.5) * 10).toFixed(2),
+            y: +(player.y + 2.0).toFixed(2),
+            z: +(player.z + (Math.random() - 0.5) * 10).toFixed(2),
+            colors: palettes[i % palettes.length], launcherName: player.name
+          });
+        }, i * 320);
+      }
+    }
+
+    persistPlayerProgress(player);
+    socket.emit('shopState', {
+      coins: player.coins,
+      ownedItems: player.ownedItems,
+      outfit: player.outfit,
+      message: `Purchased ${item.name}!`
+    });
+  });
+
+  socket.on('equipOutfit', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+    const target = data.outfit === 'default' ? 'default' : String(data.outfit || '');
+    if (target !== 'default' && !(Array.isArray(player.ownedItems) && player.ownedItems.includes(target))) return;
+    player.outfit = target;
+    persistPlayerProgress(player);
+    socket.emit('shopState', { coins: player.coins, ownedItems: player.ownedItems, outfit: player.outfit, message: target === 'default' ? 'Equipped Classic Hunter Outfit!' : 'Outfit Equipped!' });
+    io.emit('playerOutfit', { id: player.id, outfit: player.outfit });
   });
 
   socket.on('chatMessage', (data) => {

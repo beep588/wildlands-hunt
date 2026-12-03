@@ -1547,67 +1547,136 @@ function buildStructureMesh(type, isGhost = false, buildId = null) {
 // ============================================================================
 // Realistic Smooth 3D Character & 8 Wildlife Models (Zero Blocky Boxes!)
 // ============================================================================
-function buildHunterAvatar(name, colorHex, showTag = true) {
+function buildHunterAvatar(name, colorHex, showTag = true, outfit = 'default') {
   const root = new THREE.Group();
-  const vestMat = new THREE.MeshStandardMaterial({ color: colorHex || '#f59e0b', roughness: 0.78 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: colorHex || '#f59e0b', roughness: 0.76 });
   const shirtMat = new THREE.MeshStandardMaterial({ color: 0x2f3f33, roughness: 0.85 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: 0x3b332b, roughness: 0.88 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x1f1916, roughness: 0.72 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.68 });
-  const hatMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.85 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x1f1916, roughness: 0.65 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.66 });
+  const hatMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.82 });
+  const leatherMat = new THREE.MeshStandardMaterial({ color: 0x382214, roughness: 0.7 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.3, metalness: 0.85 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x2d2016, roughness: 0.9 });
+  const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const eyePupilMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
 
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
   const makeLeg = (sx) => {
     const leg = new THREE.Group(); leg.position.set(sx, 0.86, 0);
-    const limb = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.54, 6, 12), pantsMat);
-    limb.position.y = -0.35; limb.castShadow = true; leg.add(limb);
-    const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.12, 6, 10), bootMat);
-    boot.rotation.x = Math.PI / 2; boot.position.set(0, -0.76, 0.04); leg.add(boot);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.112, 0.28, 6, 12), pantsMat);
+    thigh.position.y = -0.18; thigh.castShadow = true; leg.add(thigh);
+    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.102, 8, 8), leatherMat);
+    knee.position.set(0, -0.36, 0.03); leg.add(knee);
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.28, 6, 10), pantsMat);
+    shin.position.y = -0.52; leg.add(shin);
+    const bootCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.105, 0.16, 10), bootMat);
+    bootCuff.position.y = -0.68; leg.add(bootCuff);
+    const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.14, 6, 10), bootMat);
+    boot.rotation.x = Math.PI / 2; boot.position.set(0, -0.77, 0.05); leg.add(boot);
     bodyGroup.add(leg);
     return leg;
   };
   const leftLeg = makeLeg(-0.15);
   const rightLeg = makeLeg(0.15);
 
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.36, 8, 14), vestMat);
-  torso.scale.set(1.12, 1.0, 0.74); torso.position.y = 1.18; torso.castShadow = true; bodyGroup.add(torso);
-  const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.22, 6, 12), hatMat);
-  pack.scale.set(1.15, 1.0, 0.62); pack.position.set(0, 1.2, -0.22); pack.castShadow = true; bodyGroup.add(pack);
+  // Layered torso + utility belt + brass buckle + chest pockets + ranger badge + hiking pack with bedroll & canteen!
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.245, 0.36, 8, 14), vestMat);
+  torso.scale.set(1.14, 1.0, 0.76); torso.position.y = 1.18; torso.castShadow = true; bodyGroup.add(torso);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.036, 6, 14), shirtMat);
+  collar.rotation.x = Math.PI / 2; collar.position.set(0, 1.48, 0.01); bodyGroup.add(collar);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.245, 0.08, 14), leatherMat);
+  belt.scale.set(1.12, 1.0, 0.78); belt.position.set(0, 0.92, 0); bodyGroup.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.075, 0.04), brassMat);
+  buckle.position.set(0, 0.92, 0.195); bodyGroup.add(buckle);
+  [-0.12, 0.12].forEach(px => {
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.04), leatherMat);
+    pocket.position.set(px, 1.18, 0.175); bodyGroup.add(pocket);
+  });
+  const badge = new THREE.Mesh(new THREE.OctahedronGeometry(0.04, 0), brassMat);
+  badge.position.set(-0.14, 1.35, 0.185); bodyGroup.add(badge);
 
+  const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.26, 6, 12), hatMat);
+  pack.scale.set(1.18, 1.0, 0.64); pack.position.set(0, 1.2, -0.23); pack.castShadow = true; bodyGroup.add(pack);
+  const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.38, 10), shirtMat);
+  bedroll.rotation.z = Math.PI / 2; bedroll.position.set(0, 1.46, -0.24); bodyGroup.add(bedroll);
+  const canteen = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.14, 8), brassMat);
+  canteen.position.set(0.22, 0.98, -0.14); bodyGroup.add(canteen);
+
+  // Detailed face (eyes, pupils, eyebrows, nose, jawline beard) + sculpted frontier hat with leather band!
   const headGroup = new THREE.Group(); headGroup.position.set(0, 1.56, 0);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.14, 10), skinMat);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.092, 0.14, 10), skinMat);
   neck.position.y = 0.02; headGroup.add(neck);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), skinMat);
   head.scale.set(0.92, 1.08, 0.98); head.position.y = 0.17; head.castShadow = true; headGroup.add(head);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.06, 6), skinMat);
+  nose.rotation.x = Math.PI / 2; nose.position.set(0, 0.16, 0.165); headGroup.add(nose);
+  const beard = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), hairMat);
+  beard.scale.set(0.94, 0.95, 0.96); beard.position.set(0, 0.13, 0.035); headGroup.add(beard);
+  [-0.055, 0.055].forEach(ex => {
+    const eyeW = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), eyeWhiteMat);
+    eyeW.position.set(ex, 0.2, 0.142); headGroup.add(eyeW);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), eyePupilMat);
+    pupil.position.set(ex, 0.2, 0.16); headGroup.add(pupil);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.015, 0.02), hairMat);
+    brow.position.set(ex, 0.235, 0.15); headGroup.add(brow);
+  });
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 0.025, 18), hatMat);
-  brim.position.y = 0.29; headGroup.add(brim);
+  brim.position.y = 0.295; headGroup.add(brim);
+  const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.175, 0.04, 16), leatherMat);
+  hatBand.position.y = 0.32; headGroup.add(hatBand);
   const crown = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), hatMat);
-  crown.position.y = 0.29; headGroup.add(crown);
+  crown.position.y = 0.3; headGroup.add(crown);
   bodyGroup.add(headGroup);
 
-  const leftArm = new THREE.Group(); leftArm.position.set(-0.33, 1.44, 0);
+  const leftArm = new THREE.Group(); leftArm.position.set(-0.34, 1.44, 0);
+  const lShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), vestMat); leftArm.add(lShoulder);
   const lSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.42, 6, 10), shirtMat);
   lSleeve.position.y = -0.24; lSleeve.castShadow = true; leftArm.add(lSleeve);
-  const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), skinMat);
-  lHand.position.y = -0.5; leftArm.add(lHand);
+  const lGlove = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), leatherMat);
+  lGlove.position.y = -0.5; leftArm.add(lGlove);
   bodyGroup.add(leftArm);
 
-  const rightArm = new THREE.Group(); rightArm.position.set(0.33, 1.44, 0);
+  const rightArm = new THREE.Group(); rightArm.position.set(0.34, 1.44, 0);
+  const rShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), vestMat); rightArm.add(rShoulder);
   const rSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.42, 6, 10), shirtMat);
   rSleeve.position.y = -0.24; rSleeve.castShadow = true; rightArm.add(rSleeve);
-  const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), skinMat);
-  rHand.position.y = -0.5; rightArm.add(rHand);
+  const rGlove = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), leatherMat);
+  rGlove.position.y = -0.5; rightArm.add(rGlove);
   const heldRifle = buildHuntingRifleMesh(); heldRifle.rotation.y = Math.PI; heldRifle.position.set(-0.08, -0.35, 0.24); heldRifle.scale.setScalar(1.05);
   rightArm.add(heldRifle);
   bodyGroup.add(rightArm);
 
   let nameTag = null;
-  if (showTag) { nameTag = createNameTagSprite(name, colorHex); nameTag.position.set(0, 2.35, 0); root.add(nameTag); }
+  if (showTag) { nameTag = createNameTagSprite(name, colorHex); nameTag.position.set(0, 2.38, 0); root.add(nameTag); }
 
-  root.userData = { bodyGroup, headGroup, leftLeg, rightLeg, leftArm, rightArm, heldRifle, nameTag, animPhase: Math.random() * Math.PI * 2 };
+  root.userData = {
+    bodyGroup, headGroup, leftLeg, rightLeg, leftArm, rightArm, heldRifle, nameTag,
+    vestMat, shirtMat, hatMat, pantsMat, baseColor: colorHex || '#f59e0b',
+    animPhase: Math.random() * Math.PI * 2
+  };
+  applyHunterOutfit(root, outfit);
   return root;
+}
+
+function applyHunterOutfit(avatarMesh, outfitId) {
+  if (!avatarMesh || !avatarMesh.userData || !avatarMesh.userData.vestMat) return;
+  const u = avatarMesh.userData;
+  if (outfitId === 'outfit_ranger') {
+    u.vestMat.color.setHex(0x1f5c3a); u.vestMat.metalness = 0.08;
+    u.shirtMat.color.setHex(0xc2a878); u.hatMat.color.setHex(0x7c5a32); u.pantsMat.color.setHex(0x2f4135);
+  } else if (outfitId === 'outfit_ghillie') {
+    u.vestMat.color.setHex(0x284b26); u.vestMat.metalness = 0.02;
+    u.shirtMat.color.setHex(0x3a5a32); u.hatMat.color.setHex(0x233d22); u.pantsMat.color.setHex(0x263822);
+  } else if (outfitId === 'outfit_gold') {
+    u.vestMat.color.setHex(0xeab308); u.vestMat.metalness = 0.55;
+    u.shirtMat.color.setHex(0x1e293b); u.hatMat.color.setHex(0x18181b); u.pantsMat.color.setHex(0x1f242c);
+  } else {
+    u.vestMat.color.set(u.baseColor || '#f59e0b'); u.vestMat.metalness = 0.05;
+    u.shirtMat.color.setHex(0x2f3f33); u.hatMat.color.setHex(0x5c4028); u.pantsMat.color.setHex(0x3b332b);
+  }
 }
 
 function tagHunterHitboxes(avatarRoot, ids) {
@@ -1670,11 +1739,21 @@ function buildDeerMesh(animalData) {
   snout.rotation.x = Math.PI / 2 + 0.18; snout.position.set(0, 0.47, isMoose ? 0.58 : 0.48); neckGroup.add(snout);
   const nose = tagPart(new THREE.Mesh(new THREE.SphereGeometry(isMoose ? 0.08 : 0.052, 8, 8), hoofMat), 'head');
   nose.position.set(0, 0.45, isMoose ? 0.74 : 0.6); neckGroup.add(nose);
-
+  const eyeGloss = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.12, metalness: 0.25 });
+  const innerEarMat = new THREE.MeshStandardMaterial({ color: isMoose ? 0x614938 : 0xd6b89c, roughness: 0.9 });
+  if (isMoose) {
+    // Authentic moose throat bell / dewlap!
+    const bell = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.22, 5, 8), coatMat), 'body');
+    bell.position.set(0, 0.16, 0.28); neckGroup.add(bell);
+  }
   [-1, 1].forEach(side => {
-    const ear = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.14, 5, 8), coatMat), 'head');
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(isMoose ? 0.036 : 0.026, 8, 6), eyeGloss);
+    eye.position.set(side * (isMoose ? 0.15 : 0.105), 0.58, isMoose ? 0.4 : 0.36); neckGroup.add(eye);
+    const ear = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.15, 5, 8), coatMat), 'head');
     ear.scale.set(0.6, 1.0, 1.0);
     ear.position.set(side * (isMoose ? 0.22 : 0.14), 0.7, 0.22); ear.rotation.z = -side * 0.52; neckGroup.add(ear);
+    const inEar = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.1, 4, 6), innerEarMat);
+    inEar.position.set(side * (isMoose ? 0.22 : 0.14), 0.7, 0.245); inEar.rotation.z = -side * 0.52; neckGroup.add(inEar);
   });
 
   if (isMoose) {
@@ -1748,11 +1827,17 @@ function buildBearMesh(animalData) {
   skull.scale.set(1.0, 0.94, 1.08); headGroup.add(skull);
   const snout = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.18, 6, 10), snoutMat), 'head');
   snout.rotation.x = Math.PI / 2; snout.position.set(0, -0.07, 0.34); headGroup.add(snout);
-  const nose = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), darkMat), 'head');
+  const nose = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), darkMat), 'head');
   nose.position.set(0, -0.03, 0.5); headGroup.add(nose);
+  const bearEyeMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.1, metalness: 0.2 });
+  const clawMat = new THREE.MeshStandardMaterial({ color: 0xe5d8bc, roughness: 0.45 });
   [-1, 1].forEach(side => {
     const ear = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), furMat), 'head');
     ear.position.set(side * 0.25, 0.27, -0.06); headGroup.add(ear);
+    const inEar = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), snoutMat);
+    inEar.position.set(side * 0.25, 0.27, -0.01); headGroup.add(inEar);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), bearEyeMat);
+    eye.position.set(side * 0.16, 0.09, 0.27); headGroup.add(eye);
   });
   bodyRoot.add(headGroup);
 
@@ -1763,6 +1848,11 @@ function buildBearMesh(animalData) {
     leg.position.y = -0.4; pivot.add(leg);
     const paw = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), darkMat), 'body');
     paw.scale.set(1.0, 0.55, 1.25); paw.position.set(0, -0.78, 0.04); pivot.add(paw);
+    // Curved ivory grizzly claws!
+    [-0.06, 0, 0.06].forEach(cx => {
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.11, 5), clawMat);
+      claw.rotation.x = Math.PI / 2 + 0.35; claw.position.set(cx, -0.8, 0.2); pivot.add(claw);
+    });
     bodyRoot.add(pivot); legs.push(pivot);
   });
 
@@ -1844,10 +1934,17 @@ function buildBoarMesh(animalData) {
   headGroup.add(tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), furMat), 'head'));
   const snout = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.24, 12), maneMat), 'head');
   snout.rotation.x = Math.PI / 2; snout.position.set(0, -0.05, 0.24); headGroup.add(snout);
+  const boarEyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
   [-1, 1].forEach(side => {
     const tusk = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.22, 8), tuskMat), 'head');
     tusk.position.set(side * 0.14, -0.04, 0.25); tusk.rotation.z = -side * 0.58; tusk.rotation.x = 0.45; headGroup.add(tusk);
+    const ear = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 6), furMat), 'head');
+    ear.position.set(side * 0.16, 0.2, -0.04); ear.rotation.z = -side * 0.35; headGroup.add(ear);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), boarEyeMat);
+    eye.position.set(side * 0.14, 0.06, 0.18); headGroup.add(eye);
   });
+  const bTail = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.18, 4, 6), maneMat);
+  bTail.position.set(0, 0.65, -0.58); bTail.rotation.x = -0.5; bodyRoot.add(bTail);
   bodyRoot.add(headGroup);
 
   const legs = [];
@@ -1875,12 +1972,29 @@ function buildEagleMesh(animalData) {
   const torso = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.72, 6, 10), bodyMat), 'body'); torso.rotation.x = Math.PI / 2; bodyRoot.add(torso);
   const head = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), headMat), 'head'); head.position.set(0, 0.05, 0.52); bodyRoot.add(head);
   const beak = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 8), beakMat), 'head'); beak.rotation.x = Math.PI / 2 + 0.15; beak.position.set(0, 0.02, 0.74); bodyRoot.add(beak);
-  const tail = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.08, 0.45, 8), headMat), 'body'); tail.rotation.x = Math.PI / 2; tail.scale.set(1.2, 1.0, 0.18); tail.position.set(0, 0.02, -0.68); bodyRoot.add(tail);
+  const eagleEyeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  [-0.1, 0.1].forEach(ex => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), eagleEyeMat);
+    eye.position.set(ex, 0.09, 0.62); bodyRoot.add(eye);
+    const talon = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.14, 5), beakMat);
+    talon.position.set(ex * 1.1, -0.18, -0.14); talon.rotation.x = -0.6; bodyRoot.add(talon);
+  });
+  const tail = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.08, 0.48, 8), headMat), 'body'); tail.rotation.x = Math.PI / 2; tail.scale.set(1.25, 1.0, 0.18); tail.position.set(0, 0.02, -0.68); bodyRoot.add(tail);
 
   const leftWing = new THREE.Group(); leftWing.position.set(-0.18, 0.05, 0.08);
-  const lwMesh = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.82, 10, 8), bodyMat), 'body'); lwMesh.scale.set(1.05, 0.06, 0.34); lwMesh.position.x = -0.78; leftWing.add(lwMesh); bodyRoot.add(leftWing);
+  const lwMesh = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.84, 10, 8), bodyMat), 'body'); lwMesh.scale.set(1.08, 0.06, 0.34); lwMesh.position.x = -0.78; leftWing.add(lwMesh);
+  for (let f = 0; f < 3; f++) {
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.38, 5), bodyMat);
+    tip.rotation.z = Math.PI / 2 + (f - 1) * 0.18; tip.position.set(-1.62, 0, -0.1 + f * 0.1); leftWing.add(tip);
+  }
+  bodyRoot.add(leftWing);
   const rightWing = new THREE.Group(); rightWing.position.set(0.18, 0.05, 0.08);
-  const rwMesh = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.82, 10, 8), bodyMat), 'body'); rwMesh.scale.set(1.05, 0.06, 0.34); rwMesh.position.x = 0.78; rightWing.add(rwMesh); bodyRoot.add(rightWing);
+  const rwMesh = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.84, 10, 8), bodyMat), 'body'); rwMesh.scale.set(1.08, 0.06, 0.34); rwMesh.position.x = 0.78; rightWing.add(rwMesh);
+  for (let f = 0; f < 3; f++) {
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.38, 5), bodyMat);
+    tip.rotation.z = -Math.PI / 2 - (f - 1) * 0.18; tip.position.set(1.62, 0, -0.1 + f * 0.1); rightWing.add(tip);
+  }
+  bodyRoot.add(rightWing);
 
   const hitPad = new THREE.Mesh(new THREE.SphereGeometry(1.35, 6, 6), new THREE.MeshBasicMaterial({ visible: false }));
   hitPad.userData.animalId = animalData.id; hitPad.userData.part = 'body'; bodyRoot.add(hitPad);
@@ -1904,12 +2018,21 @@ function buildRabbitMesh(animalData) {
 
   const headGroup = new THREE.Group(); headGroup.position.set(0, 0.4, 0.26);
   headGroup.add(tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), furMat), 'head'));
+  const pinkMat = new THREE.MeshStandardMaterial({ color: 0xf4a5ae, roughness: 0.7 });
+  const rEyeMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
+  const rNose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), pinkMat);
+  rNose.position.set(0, -0.02, 0.175); headGroup.add(rNose);
   const ears = [];
   [-1, 1].forEach(side => {
-    const ear = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.24, 5, 8), furMat), 'head');
+    const ear = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.25, 5, 8), furMat), 'head');
     ear.scale.set(0.75, 1.0, 0.65);
     ear.position.set(side * 0.075, 0.24, -0.02); ear.rotation.z = -side * 0.14; ear.rotation.x = -0.15;
     headGroup.add(ear); ears.push(ear);
+    const inEar = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.18, 4, 6), pinkMat);
+    inEar.position.set(side * 0.075, 0.24, 0.005); inEar.rotation.z = -side * 0.14; inEar.rotation.x = -0.15;
+    headGroup.add(inEar);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), rEyeMat);
+    eye.position.set(side * 0.11, 0.04, 0.12); headGroup.add(eye);
   });
   bodyRoot.add(headGroup);
 
@@ -3216,12 +3339,143 @@ function buildHorseMesh(coatHex, maneHex) {
   });
 }
 
-// 5. Grappling Hook Steel Cable Visual (`K` key!)
+  // 5. Grappling Hook Steel Cable Visual (`K` key!)
 const grappleGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
 const grappleLine = new THREE.Line(grappleGeo, new THREE.LineBasicMaterial({ color: 0xe2e8f0 }));
 grappleLine.visible = false;
 grappleLine.frustumCulled = false;
 scene.add(grappleLine);
+
+// ============================================================================
+// LEVEL DETAIL POLISH: Camp Trading Post, Trail Signpost, Wildflower Meadows,
+// Fallen Mossy Logs & Rocky Mountain Snow-Capped Granite Spires!
+// ============================================================================
+const TRADING_POST = { x: -11.5, z: -9.5, y: T.getHeight(-11.5, -9.5) };
+const rockySpiresGroup = new THREE.Group();
+const extraDetailRefs = { flowerInst: null, flowerCoords: [], logInst: null, logCoords: [] };
+{
+  // 1. 3D Outfitter Trading Post Booth right at Hunter's Camp!
+  const tp = new THREE.Group();
+  tp.position.set(TRADING_POST.x, TRADING_POST.y, TRADING_POST.z);
+  tp.rotation.y = 0.62;
+  const tpWood = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x7a4e2c, roughness: 0.9 });
+  const tpPlank = new THREE.MeshStandardMaterial({ color: 0x9b6e45, roughness: 0.84 });
+  const awnCanvas = document.createElement('canvas');
+  awnCanvas.width = 128; awnCanvas.height = 64;
+  const actx = awnCanvas.getContext('2d');
+  for (let i = 0; i < 8; i++) {
+    actx.fillStyle = i % 2 === 0 ? '#b91c1c' : '#fef3c7';
+    actx.fillRect(i * 16, 0, 16, 64);
+  }
+  const awnMat = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(awnCanvas), roughness: 0.72, side: THREE.DoubleSide });
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.05, 1.15), tpPlank);
+  counter.position.set(0, 0.52, 0.45); counter.receiveShadow = true; tp.add(counter);
+  [[-1.8, -0.5], [1.8, -0.5], [-1.8, 0.95], [1.8, 0.95]].forEach(([px, pz]) => {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.9, 8), tpWood);
+    post.position.set(px, 1.45, pz); tp.add(post);
+  });
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.12, 2.3), awnMat);
+  awning.position.set(0, 2.95, 0.3); awning.rotation.x = 0.24; tp.add(awning);
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.65, 0.75), tpPlank);
+  crate.position.set(1.25, 1.38, 0.3); crate.rotation.y = 0.35; tp.add(crate);
+  const signOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+  signOrb.position.set(0, 2.55, 1.05); tp.add(signOrb);
+  scene.add(tp);
+  mapLandmarkSnaps.push({ obj: tp, x: TRADING_POST.x, z: TRADING_POST.z, yOff: 0, dataObj: TRADING_POST });
+
+  // 2. Rustic Wooden Crossroads Trail Signpost at Hunter's Camp (9, -5)
+  const spg = new THREE.Group();
+  spg.position.set(9.5, T.getHeight(9.5, -5.0), -5.0);
+  const sPost = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 3.2, 8), tpWood);
+  sPost.position.y = 1.6; spg.add(sPost);
+  [0.5, -0.9, 2.2, -2.4].forEach((ang, idx) => {
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, 0.06), tpPlank);
+    plank.position.set(Math.cos(ang) * 0.45, 2.85 - idx * 0.28, Math.sin(ang) * 0.45);
+    plank.rotation.y = -ang; spg.add(plank);
+  });
+  scene.add(spg);
+  mapLandmarkSnaps.push({ obj: spg, x: 9.5, z: -5.0, yOff: 0 });
+
+  // 3. Instanced Wildflower Meadows (420 sunlit blossoms — 1 draw call, zero lag!)
+  const randF = T.mulberry32(99123);
+  const flowerCount = 420;
+  const fGeo = new THREE.DodecahedronGeometry(0.18, 0);
+  const flowerInst = new THREE.InstancedMesh(fGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), flowerCount);
+  const fCols = [new THREE.Color(0xfacc15), new THREE.Color(0xc084fc), new THREE.Color(0xfb7185), new THREE.Color(0xf8fafc), new THREE.Color(0x38bdf8)];
+  let fPlaced = 0;
+  for (let tries = 0; tries < 2400 && fPlaced < flowerCount; tries++) {
+    const a = randF() * Math.PI * 2;
+    const r = 14 + Math.sqrt(randF()) * 270;
+    const fx = Math.cos(a) * r, fz = Math.sin(a) * r;
+    if (T.isWater(fx, fz, 1.2)) continue;
+    const fy = T.getHeight(fx, fz);
+    if (fy > 14) continue;
+    const sc = 0.7 + randF() * 0.85;
+    dummy.position.set(fx, fy + 0.14, fz); dummy.rotation.set(randF(), randF() * 6, randF()); dummy.scale.set(sc, sc * 0.75, sc); dummy.updateMatrix();
+    flowerInst.setMatrixAt(fPlaced, dummy.matrix);
+    flowerInst.setColorAt(fPlaced, fCols[fPlaced % fCols.length]);
+    extraDetailRefs.flowerCoords.push({ x: fx, z: fz, sc });
+    fPlaced++;
+  }
+  flowerInst.count = fPlaced; flowerInst.instanceColor.needsUpdate = true;
+  scene.add(flowerInst);
+  extraDetailRefs.flowerInst = flowerInst;
+
+  // 4. Instanced Fallen Mossy Timber Logs (65 natural fallen logs across the forest floor!)
+  const logCount = 65;
+  const fLogGeo = new THREE.CylinderGeometry(0.24, 0.32, 4.6, 8);
+  fLogGeo.rotateZ(Math.PI / 2);
+  const logInst = new THREE.InstancedMesh(fLogGeo, new THREE.MeshStandardMaterial({ map: barkTex, color: 0x5c422c, roughness: 0.95 }), logCount);
+  logInst.receiveShadow = true;
+  let lPlaced = 0;
+  for (let tries = 0; tries < 900 && lPlaced < logCount; tries++) {
+    const a = randF() * Math.PI * 2;
+    const r = 34 + randF() * 310;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    if (T.isWater(lx, lz, 2.0)) continue;
+    const ly = T.getHeight(lx, lz);
+    const ry = randF() * Math.PI * 2;
+    const sc = 0.75 + randF() * 0.65;
+    dummy.position.set(lx, ly + 0.18, lz); dummy.rotation.set(0, ry, 0); dummy.scale.set(sc, sc, sc); dummy.updateMatrix();
+    logInst.setMatrixAt(lPlaced, dummy.matrix);
+    extraDetailRefs.logCoords.push({ x: lx, z: lz, ry, sc });
+    lPlaced++;
+  }
+  logInst.count = lPlaced;
+  scene.add(logInst);
+  extraDetailRefs.logInst = logInst;
+
+  // 5. Rocky Mountain Towering Snow-Capped Granite Spires & Glacial Ice Flakes (visible on Rocky map!)
+  const spireMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x626b75, roughness: 0.92 });
+  const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.78 });
+  const iceMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.85 });
+  const spireCoords = [
+    [-240, -28, 22], [230, -92, 20], [160, 240, 24], [-185, -240, 21],
+    [265, 65, 25], [-265, 95, 23], [45, -255, 22], [-55, 260, 24],
+    [155, -185, 19], [-210, -110, 18], [185, 115, 17], [-145, 215, 20]
+  ];
+  spireCoords.forEach(([sx, sz, sh], idx) => {
+    const sg = new THREE.Group();
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(sh * 0.45, sh, 7), spireMat);
+    spire.position.y = sh * 0.42; sg.add(spire);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(sh * 0.24, sh * 0.48, 7), snowCapMat);
+    cap.position.y = sh * 0.72; sg.add(cap);
+    sg.position.set(sx, T.getHeight(sx, sz) - 2, sz);
+    sg.rotation.y = idx * 0.9;
+    rockySpiresGroup.add(sg);
+    mapLandmarkSnaps.push({ obj: sg, x: sx, z: sz, yOff: -2 });
+  });
+  // Floating glacial ice floes on the Glacial Alpine Lake!
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.4;
+    const rad = 14 + (i % 3) * 8;
+    const floe = new THREE.Mesh(new THREE.CylinderGeometry(2.2 + (i % 3) * 0.9, 2.5 + (i % 3) * 0.9, 0.35, 7), iceMat);
+    floe.position.set(T.POND_CENTER.x + Math.cos(a) * rad, T.WATER_LEVEL + 0.08, T.POND_CENTER.z + Math.sin(a) * rad);
+    rockySpiresGroup.add(floe);
+  }
+  rockySpiresGroup.visible = false;
+  scene.add(rockySpiresGroup);
+}
 
 function syncCabinTrophies(trophiesList) {
   state.trophies = Array.isArray(trophiesList) ? trophiesList : [];
@@ -3326,6 +3580,26 @@ function applyClientMap(mapId) {
   if (pill) {
     pill.textContent = isRocky ? '⛰ Rocky Mountains [M]' : '🌲 Pine Valley [M]';
     pill.classList.toggle('rocky', isRocky);
+  }
+  rockySpiresGroup.visible = isRocky;
+  if (extraDetailRefs.flowerInst) {
+    for (let i = 0; i < extraDetailRefs.flowerCoords.length; i++) {
+      const f = extraDetailRefs.flowerCoords[i];
+      const fy = T.getHeight(f.x, f.z);
+      const s = (isRocky && fy > 11) ? 0.001 : f.sc;
+      dummy.position.set(f.x, fy + 0.14, f.z); dummy.rotation.set(0, i, 0); dummy.scale.set(s, s * 0.75, s); dummy.updateMatrix();
+      extraDetailRefs.flowerInst.setMatrixAt(i, dummy.matrix);
+    }
+    extraDetailRefs.flowerInst.instanceMatrix.needsUpdate = true;
+  }
+  if (extraDetailRefs.logInst) {
+    for (let i = 0; i < extraDetailRefs.logCoords.length; i++) {
+      const l = extraDetailRefs.logCoords[i];
+      const ly = T.getHeight(l.x, l.z);
+      dummy.position.set(l.x, ly + 0.18, l.z); dummy.rotation.set(0, l.ry, 0); dummy.scale.setScalar(l.sc); dummy.updateMatrix();
+      extraDetailRefs.logInst.setMatrixAt(i, dummy.matrix);
+    }
+    extraDetailRefs.logInst.instanceMatrix.needsUpdate = true;
   }
   showScorePopup(isRocky ? '⛰ ARRIVED AT ROCKY MOUNTAIN PEAKS! (Snow Summits & Alpine Crags)' : '🌲 RETURNED TO PINE VALLEY!');
 }
@@ -3458,7 +3732,7 @@ const state = {
 
   recoilPitch: 0, recoilZ: 0, boltAnim: 0, muzzleFlashTimer: 0,
   bobPhase: 0, stepAccum: 0, swayX: 0, swayY: 0,
-  traps: 3, safeMode: false, gliding: false, inBoat: false, inBalloon: false, ridingHorseIdx: -1, thermal: false, grappleTarget: null, mapId: 'pine', trophies: [], raceActive: false, raceStartMs: 0, raceNextCp: 0, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, atvVelY: 0, atvAirTime: 0, atvJumpStart: null, lastAtvSend: 0, zipline: null, geyserCooldown: 0,
+  traps: 3, coins: 250, outfit: 'default', ownedItems: [], shopItems: [], shopOpen: false, safeMode: false, gliding: false, inBoat: false, inBalloon: false, ridingHorseIdx: -1, thermal: false, grappleTarget: null, mapId: 'pine', trophies: [], raceActive: false, raceStartMs: 0, raceNextCp: 0, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, atvVelY: 0, atvAirTime: 0, atvJumpStart: null, lastAtvSend: 0, zipline: null, geyserCooldown: 0,
   worldTime: 0.44, activeEvent: null, lastNetSend: 0
 };
 
@@ -3565,6 +3839,84 @@ const fishingPromptEl = document.getElementById('fishing-prompt');
 const cratePromptEl = document.getElementById('crate-prompt');
 const deathBannerEl = document.getElementById('death-banner');
 const pvpZonePillEl = document.getElementById('pvp-zone-pill');
+const coinsCountEl = document.getElementById('coins-count');
+const shopBtnEl = document.getElementById('shop-btn');
+const shopModalEl = document.getElementById('shop-modal');
+const shopCoinsValEl = document.getElementById('shop-coins-val');
+const shopCloseBtnEl = document.getElementById('shop-close-btn');
+const shopGridEl = document.getElementById('shop-grid');
+const shopMsgEl = document.getElementById('shop-msg');
+
+function updateCoinsUI() {
+  const c = Math.round(state.coins || 0);
+  if (coinsCountEl) coinsCountEl.textContent = String(c);
+  if (shopCoinsValEl) shopCoinsValEl.textContent = String(c);
+}
+
+function renderShopModal() {
+  if (!shopGridEl) return;
+  updateCoinsUI();
+  shopGridEl.innerHTML = '';
+  const items = state.shopItems || [];
+  // Add Classic Hunter outfit reset card if player owns any outfit
+  const hasAnyOutfit = state.ownedItems.some(id => id.startsWith('outfit_'));
+  if (hasAnyOutfit) {
+    const eq = state.outfit === 'default';
+    const card = document.createElement('div');
+    card.className = `shop-item owned ${eq ? 'equipped' : ''}`;
+    card.innerHTML = `
+      <div>
+        <div class="shop-item-top"><span class="shop-ico">🧥</span><div><div class="shop-name">Classic Hunter</div><div class="shop-cat">Outfit</div></div></div>
+        <div class="shop-desc">Your original signature frontier hunting vest & hat.</div>
+      </div>
+      <button class="shop-buy-btn ${eq ? 'equipped-btn' : 'owned-btn'}">${eq ? '✓ Equipped' : 'Equip'}</button>
+    `;
+    card.querySelector('button').addEventListener('click', () => { if (!eq) socket.emit('equipOutfit', { outfit: 'default' }); });
+    shopGridEl.appendChild(card);
+  }
+  items.forEach(item => {
+    const owned = state.ownedItems.includes(item.id);
+    const equipped = item.cat === 'outfit' && state.outfit === item.id;
+    const card = document.createElement('div');
+    card.className = `shop-item ${owned ? 'owned' : ''} ${equipped ? 'equipped' : ''}`;
+    let btnClass = '', btnLabel = `Buy • 🪙 ${item.cost}`;
+    if (equipped) { btnClass = 'equipped-btn'; btnLabel = '✓ Equipped'; }
+    else if (owned && item.cat === 'outfit') { btnClass = 'owned-btn'; btnLabel = 'Equip Outfit'; }
+    else if (owned && item.cat === 'upgrade') { btnClass = 'equipped-btn'; btnLabel = '✓ Active Upgrade'; }
+    card.innerHTML = `
+      <div>
+        <div class="shop-item-top"><span class="shop-ico">${item.icon}</span><div><div class="shop-name">${item.name}</div><div class="shop-cat">${item.cat}</div></div></div>
+        <div class="shop-desc">${item.desc}</div>
+      </div>
+      <button class="shop-buy-btn ${btnClass}">${btnLabel}</button>
+    `;
+    card.querySelector('button').addEventListener('click', () => {
+      if (equipped || (owned && item.cat === 'upgrade')) return;
+      socket.emit('shopBuy', { itemId: item.id });
+    });
+    shopGridEl.appendChild(card);
+  });
+}
+
+function toggleShopModal(forceOpen) {
+  if (!state.joined) return;
+  const open = typeof forceOpen === 'boolean' ? forceOpen : !state.shopOpen;
+  state.shopOpen = open;
+  if (shopModalEl) shopModalEl.classList.toggle('hidden', !open);
+  if (open) {
+    state.aiming = false; state.rmbAiming = false; state.bowDrawing = false;
+    Object.keys(keys).forEach(k => (keys[k] = false));
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (shopMsgEl) shopMsgEl.classList.add('hidden');
+    renderShopModal();
+  } else {
+    tryLockPointer();
+  }
+}
+
+if (shopBtnEl) shopBtnEl.addEventListener('click', () => toggleShopModal(true));
+if (shopCloseBtnEl) shopCloseBtnEl.addEventListener('click', () => toggleShopModal(false));
+
 const medkitSlotEl = document.getElementById('medkit-slot');
 const medkitCountEl = document.getElementById('medkit-count');
 const trapSlotEl = document.getElementById('trap-slot');
@@ -3801,16 +4153,20 @@ function upsertRemotePlayer(pData) {
   }
   let rp = remotePlayers.get(pData.id);
   if (!rp) {
-    const mesh = buildHunterAvatar(pData.name, pData.color, true);
+    const mesh = buildHunterAvatar(pData.name, pData.color, true, pData.outfit || 'default');
     tagHunterHitboxes(mesh, { playerId: pData.id });
     mesh.position.set(pData.x, pData.y, pData.z);
     scene.add(mesh);
-    rp = { id: pData.id, name: pData.name, color: pData.color, mesh, targetPos: new THREE.Vector3(pData.x, pData.y, pData.z), targetYaw: pData.yaw, targetPitch: pData.pitch, state: pData.state, aiming: pData.aiming, crouching: pData.crouching };
+    rp = { id: pData.id, name: pData.name, color: pData.color, outfit: pData.outfit || 'default', mesh, targetPos: new THREE.Vector3(pData.x, pData.y, pData.z), targetYaw: pData.yaw, targetPitch: pData.pitch, state: pData.state, aiming: pData.aiming, crouching: pData.crouching };
     remotePlayers.set(pData.id, rp);
   } else {
     rp.targetPos.set(pData.x, pData.y, pData.z);
     rp.targetYaw = pData.yaw; rp.targetPitch = pData.pitch;
     rp.state = pData.state; rp.aiming = pData.aiming; rp.crouching = pData.crouching;
+    if (pData.outfit && pData.outfit !== rp.outfit) {
+      rp.outfit = pData.outfit;
+      applyHunterOutfit(rp.mesh, rp.outfit);
+    }
   }
 }
 
@@ -4129,9 +4485,15 @@ socket.on('worldInit', (data) => {
   state.joined = true;
 
   if (localAvatar) scene.remove(localAvatar);
-  localAvatar = buildHunterAvatar(state.playerName, state.playerColor, false);
+  localAvatar = buildHunterAvatar(state.playerName, state.playerColor, false, data.self.outfit || 'default');
   localAvatar.visible = state.cameraMode === 'tp';
   scene.add(localAvatar);
+
+  state.coins = typeof data.self.coins === 'number' ? data.self.coins : 250;
+  state.outfit = data.self.outfit || 'default';
+  state.ownedItems = Array.isArray(data.ownedItems) ? data.ownedItems : [];
+  state.shopItems = Array.isArray(data.shopItems) ? data.shopItems : [];
+  updateCoinsUI();
 
   for (const rp of remotePlayers.values()) scene.remove(rp.mesh);
   remotePlayers.clear();
@@ -4591,6 +4953,40 @@ socket.on('emotePlayed', (evt) => {
     addKillFeed(`🎸 ${evt.name} strums a cozy campfire guitar chord`, evt.color || '#fde047');
   } else {
     addKillFeed(`👋 ${evt.name} waves to nearby hunters!`, evt.color || '#86efac');
+  }
+});
+
+socket.on('coinsUpdate', (evt) => {
+  if (typeof evt.coins === 'number') {
+    state.coins = evt.coins;
+    updateCoinsUI();
+    if (state.shopOpen) renderShopModal();
+  }
+});
+
+socket.on('shopState', (evt) => {
+  if (typeof evt.coins === 'number') state.coins = evt.coins;
+  if (Array.isArray(evt.ownedItems)) state.ownedItems = evt.ownedItems;
+  if (evt.outfit) {
+    state.outfit = evt.outfit;
+    applyHunterOutfit(localAvatar, state.outfit);
+  }
+  updateCoinsUI();
+  renderShopModal();
+  if (shopMsgEl && (evt.message || evt.error)) {
+    shopMsgEl.textContent = evt.error || evt.message;
+    shopMsgEl.classList.toggle('err', !!evt.error);
+    shopMsgEl.classList.remove('hidden');
+  }
+  if (evt.message) sound.playChestOpen();
+});
+
+socket.on('playerOutfit', (evt) => {
+  if (evt.id === state.selfId) {
+    state.outfit = evt.outfit || 'default';
+    applyHunterOutfit(localAvatar, state.outfit);
+  } else if (remotePlayers.has(evt.id)) {
+    applyHunterOutfit(remotePlayers.get(evt.id).mesh, evt.outfit || 'default');
   }
 });
 
@@ -5143,7 +5539,12 @@ function tryChopTree() {
     dismountAtv();
     return;
   }
-  // 3B. Hop into Hot Air Balloon Basket!
+  // 3B. Open Hunter's Camp Outfitter Trading Post Shop!
+  if (Math.hypot(state.pos.x - TRADING_POST.x, state.pos.z - TRADING_POST.z) <= 4.6) {
+    toggleShopModal(true);
+    return;
+  }
+  // 3C. Hop into Hot Air Balloon Basket!
   if (Math.hypot(state.pos.x - hotAirBalloon.x, state.pos.z - hotAirBalloon.z) <= 4.2 && Math.abs(state.pos.y - hotAirBalloon.y) <= 3.5) {
     cancelFishing();
     state.inBalloon = true;
@@ -5464,13 +5865,13 @@ document.addEventListener('pointerlockchange', () => {
   else {
     state.aiming = false; state.bowDrawing = false;
     Object.keys(keys).forEach(k => (keys[k] = false));
-    if (state.joined && !state.isTypingChat && !state.embedFallback) menuOverlay.classList.remove('hidden');
+    if (state.joined && !state.isTypingChat && !state.shopOpen && !state.embedFallback) menuOverlay.classList.remove('hidden');
   }
 });
 document.addEventListener('pointerlockerror', () => { state.embedFallback = true; embedHintEl.classList.remove('hidden'); });
 
 renderer.domElement.addEventListener('click', () => {
-  if (state.joined && !state.pointerLocked && !state.embedFallback) {
+  if (state.joined && !state.pointerLocked && !state.embedFallback && !state.shopOpen) {
     if (state.isTypingChat) closeChatInput(false);
     sound.init(); tryLockPointer();
   }
@@ -5542,6 +5943,12 @@ window.addEventListener('wheel', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (!state.joined || state.isTypingChat) return;
+  if (e.code === 'KeyO' || (e.key === 'Escape' && state.shopOpen)) {
+    e.preventDefault();
+    toggleShopModal(!state.shopOpen);
+    return;
+  }
+  if (state.shopOpen) return;
   if (e.key === 'Enter') { e.preventDefault(); openChatInput(); return; }
   if (e.code === 'KeyT' && document.activeElement !== chatInput) { e.preventDefault(); toggleChatPanel(); return; }
   if (!state.pointerLocked && !state.embedFallback) return;
@@ -6481,8 +6888,9 @@ function animate() {
       // === OFF-ROAD 4x4 ATV DRIVING PHYSICS ===
       const atv = vehiclesMap.get(state.drivingAtvId);
       sound.updateZiplineSound(false, 0);
-      const accelForce = inputForward > 0 ? 18.5 : (inputForward < 0 ? 15.0 : 0);
-      if (inputForward > 0) state.atvSpeed = Math.min(23.5, state.atvSpeed + accelForce * dt);
+      const turboMult = state.ownedItems.includes('turbo_atv') ? 1.35 : 1.0;
+      const accelForce = (inputForward > 0 ? 18.5 : (inputForward < 0 ? 15.0 : 0)) * turboMult;
+      if (inputForward > 0) state.atvSpeed = Math.min(23.5 * turboMult, state.atvSpeed + accelForce * dt);
       else if (inputForward < 0) state.atvSpeed = Math.max(-9.5, state.atvSpeed - accelForce * dt);
       else state.atvSpeed = THREE.MathUtils.lerp(state.atvSpeed, 0, Math.min(1, dt * 3.8));
 
@@ -6630,10 +7038,11 @@ function animate() {
     } else {
       sound.updateAtvEngine(false, 0);
       sound.updateZiplineSound(false, 0);
-      let moveSpeed = 6.4;
-      if (wantsSprint) moveSpeed = 11.2;
-      else if (state.crouching) moveSpeed = 3.2;
-      else if (state.aiming || state.bowDrawing) moveSpeed = 3.6;
+      const bootsMult = state.ownedItems.includes('boots') ? 1.22 : 1.0;
+      let moveSpeed = 6.6 * bootsMult;
+      if (wantsSprint) moveSpeed = 11.4 * bootsMult;
+      else if (state.crouching) moveSpeed = 3.2 * bootsMult;
+      else if (state.aiming || state.bowDrawing) moveSpeed = 3.6 * bootsMult;
       if (inShallowWater) moveSpeed *= 0.62;
 
       let moveX = -Math.sin(state.yaw) * inputForward + Math.cos(state.yaw) * inputRight;
@@ -6984,6 +7393,7 @@ function animate() {
     else if (state.inBoat) interactText = '🚣 [WASD] Paddle Rowboat • Equip [6] Rod to Fish • [E] Exit to Dock';
     else if (state.drivingAtvId) interactText = `🏍 ${Math.round(Math.abs(state.atvSpeed) * 2.2)} MPH • [WASD] Drive • Hit Yellow Ramps or Start Race! • [E] Dismount`;
     else {
+      const nearShop = Math.hypot(state.pos.x - TRADING_POST.x, state.pos.z - TRADING_POST.z) <= 4.6;
       const nearBalloon = Math.hypot(state.pos.x - hotAirBalloon.x, state.pos.z - hotAirBalloon.z) <= 4.2 && Math.abs(state.pos.y - hotAirBalloon.y) <= 3.5;
       const nearHorse = wildHorses.find(h => Math.hypot(state.pos.x - h.x, state.pos.z - h.z) <= 4.4);
       const nearAtv = findNearbyAtv(5.4);
@@ -6995,7 +7405,8 @@ function animate() {
       const nearCrate = !!(supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2);
       const cf = worldObjects.campfire;
       const nearFire = Math.hypot(state.pos.x - cf.x, state.pos.z - cf.z) <= 4.8 || Math.hypot(state.pos.x - cabinInfo.x, state.pos.z - cabinInfo.z) <= 5.2;
-      if (nearBalloon) interactText = '🎈 Press [E] to Board Hot Air Balloon!';
+      if (nearShop) interactText = '🏕 Press [E] or [O] to Open Outfitter Trading Post Shop!';
+      else if (nearBalloon) interactText = '🎈 Press [E] to Board Hot Air Balloon!';
       else if (nearHorse) interactText = `🐴 Press [E] to Mount ${nearHorse.name}!`;
       else if (nearAtv) interactText = `🏍 Press [E] to Drive ${nearAtv.data.name}`;
       else if (nearBoat) interactText = '🚣 Press [E] to Paddle Emerald Pond Rowboat!';
