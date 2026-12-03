@@ -467,9 +467,9 @@ function stepFunWorld(dt, now) {
     }
     if (triggered) continue;
 
-    // Rival PvP player check (outside Camp Safe Zone & not the trap owner!)
+    // Rival PvP player check (outside Camp Safe Zone, not Safe Mode, & not the trap owner!)
     for (const p of players.values()) {
-      if (p.id === trap.ownerId || p.hp <= 0 || isInSafeZone(p.x, p.z) || now < (p.spawnShieldUntil || 0)) continue;
+      if (p.id === trap.ownerId || p.hp <= 0 || p.safeMode || isInSafeZone(p.x, p.z) || now < (p.spawnShieldUntil || 0)) continue;
       if (Math.hypot(p.x - trap.x, p.z - trap.z) <= 1.35) {
         trap.armed = false;
         traps.delete(tid);
@@ -635,6 +635,11 @@ function triggerFlee(animal, threatX, threatZ, duration) {
 
 function triggerPredatorCharge(animal, targetPlayerId, duration = 9) {
   if (animal.state === 'dead') return;
+  const tp = players.get(targetPlayerId);
+  if (tp && tp.safeMode) {
+    triggerFlee(animal, tp.x, tp.z, 5.0);
+    return;
+  }
   animal.state = 'charge';
   animal.aggroTargetId = targetPlayerId;
   animal.stateTimer = duration;
@@ -756,7 +761,7 @@ function stepWildlife(dt) {
     if (isPredator && animal.state === 'charge') {
       animal.stateTimer -= dt;
       const target = players.get(animal.aggroTargetId);
-      if (!target || animal.stateTimer <= 0 || Math.hypot(target.x - animal.x, target.z - animal.z) > 78) {
+      if (!target || target.safeMode || animal.stateTimer <= 0 || Math.hypot(target.x - animal.x, target.z - animal.z) > 78) {
         animal.state = 'wander';
         animal.aggroTargetId = null;
         pickWanderTarget(animal);
@@ -836,15 +841,19 @@ function stepWildlife(dt) {
 
     if (closestThreat) {
       if (isPredator) {
-        const aggroRange = animal.species === 'boar' ? 11 : 17;
-        if (closestDist < aggroRange) {
-          triggerPredatorCharge(animal, closestThreat.id, animal.species === 'boar' ? 5.5 : 9.5);
-        } else {
-          animal.state = 'alert';
-          animal.stateTimer = 1.6;
-          const lookYaw = Math.atan2(closestThreat.x - animal.x, closestThreat.z - animal.z);
-          animal.yaw = normalizeAngle(animal.yaw + normalizeAngle(lookYaw - animal.yaw) * Math.min(1, dt * 6));
+        if (closestThreat.safeMode) {
           animal.speed = 0;
+        } else {
+          const aggroRange = animal.species === 'boar' ? 11 : 17;
+          if (closestDist < aggroRange) {
+            triggerPredatorCharge(animal, closestThreat.id, animal.species === 'boar' ? 5.5 : 9.5);
+          } else {
+            animal.state = 'alert';
+            animal.stateTimer = 1.6;
+            const lookYaw = Math.atan2(closestThreat.x - animal.x, closestThreat.z - animal.z);
+            animal.yaw = normalizeAngle(animal.yaw + normalizeAngle(lookYaw - animal.yaw) * Math.min(1, dt * 6));
+            animal.speed = 0;
+          }
         }
       } else if (panicThreat) {
         triggerFlee(animal, closestThreat.x, closestThreat.z, 5.5 + Math.random() * 3.0);
@@ -1023,6 +1032,7 @@ function serializePlayer(p) {
     weapon: p.weapon || 'rifle', hp: Math.round(p.hp),
     medkits: p.medkits ?? 2,
     traps: p.traps ?? 3,
+    safeMode: !!p.safeMode,
     wood: Math.round(p.wood || 0),
     score: p.score, streak: p.streak
   };
@@ -1165,9 +1175,9 @@ io.on('connection', (socket) => {
       x: spawn.x, y: spawn.y, z: spawn.z,
       yaw: Math.atan2(terrain.POND_CENTER.x - spawn.x, terrain.POND_CENTER.z - spawn.z),
       pitch: 0, state: 'idle', aiming: false, crouching: false,
-      weapon: 'rifle', hp: 100, medkits: 2, traps: 3, wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
+      weapon: 'rifle', hp: 100, medkits: 2, traps: 3, safeMode: false, wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
       pvpKills: 0, deaths: 0, spawnShieldUntil: Date.now() + 4000,
-      lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0, lastTargetAt: 0
+      lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0, lastTargetAt: 0, lastFireworkAt: 0, lastStuntAt: 0, lastRoastAt: 0
     };
     players.set(socket.id, player);
 
@@ -1486,7 +1496,9 @@ io.on('connection', (socket) => {
     if (data.hitPlayerId && players.has(data.hitPlayerId) && data.hitPlayerId !== player.id) {
       const victim = players.get(data.hitPlayerId);
       const dist = Math.round(Math.hypot(player.x - victim.x, player.z - victim.z));
-      if (isInSafeZone(player.x, player.z) || isInSafeZone(victim.x, victim.z) || now < (victim.spawnShieldUntil || 0)) {
+      if (player.safeMode || victim.safeMode) {
+        socket.emit('buildFeedback', { ok: false, message: victim.safeMode ? `${victim.name} is in Safe Mode (Protected)!` : 'Safe Mode ON — Press [P] to turn off Safe Mode for PvP!' });
+      } else if (isInSafeZone(player.x, player.z) || isInSafeZone(victim.x, victim.z) || now < (victim.spawnShieldUntil || 0)) {
         socket.emit('buildFeedback', { ok: false, message: 'Camp Safe Zone / Spawn Protection — Step outside camp for PvP!' });
       } else {
         const hitDist = Math.hypot((endPoint.x || victim.x) - victim.x, (endPoint.z || victim.z) - victim.z);
@@ -1673,9 +1685,9 @@ io.on('connection', (socket) => {
         applyAnimalDamage(player, socket, a, 'sniper', d <= 6.5, 1.0);
       }
     }
-    // Blast damage to nearby players outside Safe Zone (including risky close-range shooters!)
+    // Blast damage to nearby players outside Safe Zone & not in Safe Mode
     for (const p of players.values()) {
-      if (p.hp <= 0 || isInSafeZone(p.x, p.z)) continue;
+      if (p.hp <= 0 || p.safeMode || isInSafeZone(p.x, p.z)) continue;
       const d = Math.hypot(p.x - b.x, p.z - b.z);
       if (d <= 9.5) {
         const dmg = Math.round(clamp(1 - d / 10, 0.25, 1) * 95);
@@ -1743,6 +1755,63 @@ io.on('connection', (socket) => {
     traps.set(trap.id, trap);
     io.emit('trapPlaced', trap);
     socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, traps: player.traps, silent: true });
+  });
+
+  socket.on('toggleSafeMode', () => {
+    const player = players.get(socket.id);
+    if (!player) return;
+    player.safeMode = !player.safeMode;
+    if (player.safeMode) player.hp = 100;
+    socket.emit('safeModeUpdated', { safeMode: player.safeMode, hp: player.hp });
+  });
+
+  socket.on('launchFirework', (data) => {
+    const player = players.get(socket.id);
+    if (!player) return;
+    const now = Date.now();
+    if (now - (player.lastFireworkAt || 0) < 1200) return;
+    player.lastFireworkAt = now;
+    const palettes = [
+      [0xfef08a, 0xf97316, 0xef4444],
+      [0x38bdf8, 0xa78bfa, 0xf472b6],
+      [0x4ade80, 0xfde047, 0x22d3ee],
+      [0xfb7185, 0xfbbf24, 0xffffff]
+    ];
+    const colors = palettes[Math.floor(Math.random() * palettes.length)];
+    io.emit('fireworkLaunched', {
+      x: +(Number(data && data.x) || player.x).toFixed(2),
+      y: +(Number(data && data.y) || (player.y + 1.8)).toFixed(2),
+      z: +(Number(data && data.z) || player.z).toFixed(2),
+      colors, launcherName: player.name
+    });
+  });
+
+  socket.on('stuntBonus', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+    const now = Date.now();
+    if (now - (player.lastStuntAt || 0) < 2500) return;
+    player.lastStuntAt = now;
+    const dist = clamp(Math.round(Number(data.distance) || 12), 8, 120);
+    const air = clamp(Number(data.airTime) || 0.8, 0.5, 6.0);
+    const pts = Math.round(45 + dist * 2.5 + air * 25);
+    player.score += pts;
+    persistPlayerProgress(player);
+    socket.emit('stuntConfirmed', { points: pts, distance: dist, airTime: +air.toFixed(1) });
+    io.emit('leaderboard', getLeaderboard());
+  });
+
+  socket.on('campfireRoast', () => {
+    const player = players.get(socket.id);
+    if (!player) return;
+    const now = Date.now();
+    if (now - (player.lastRoastAt || 0) < 3000) return;
+    const nearCamp = Math.hypot(player.x - worldObjects.campfire.x, player.z - worldObjects.campfire.z) <= 5.5;
+    const nearCabinFire = Math.hypot(player.x - worldObjects.cabin.x, player.z - worldObjects.cabin.z) <= 5.8;
+    if (!nearCamp && !nearCabinFire) return;
+    player.lastRoastAt = now;
+    player.hp = Math.min(100, player.hp + 35);
+    socket.emit('campfireRoasted', { hp: player.hp });
   });
 
   socket.on('chatMessage', (data) => {

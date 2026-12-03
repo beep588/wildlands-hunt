@@ -602,6 +602,36 @@ class SoundEngine {
     this.zipBp.frequency.setTargetAtTime(1100 + speedRatio * 1400, now, 0.08);
     this.zipGain.gain.setTargetAtTime(active ? 0.16 : 0.0001, now, 0.08);
   }
+
+  playGeyserLaunch() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Pressurized alpine thermal water-steam jet blast!
+    this.playNoiseBurst({ buf: 'brown', duration: 0.45, filterType: 'lowpass', freqStart: 320, freqEnd: 120, q: 1.1, gainPeak: 0.46, attack: 0.015, reverbAmt: 0.35 });
+    this.playNoiseBurst({ buf: 'pink', duration: 0.72, filterType: 'bandpass', freqStart: 950, freqEnd: 2600, q: 0.9, gainPeak: 0.38, attack: 0.02, reverbAmt: 0.45 });
+  }
+
+  playFireworkLaunch() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Airy skyrocket ignition hiss + rising whoosh
+    this.playNoiseBurst({ buf: 'pink', duration: 0.55, filterType: 'bandpass', freqStart: 1200, freqEnd: 3400, q: 2.2, gainPeak: 0.24, attack: 0.015, reverbAmt: 0.3 });
+  }
+
+  playFireworkBurst(dist = 30) {
+    if (!this.ctx || !this.brownBuf) return;
+    const atten = Math.max(0.22, 1 - dist / 180);
+    // Aerial mortar pop + sparkling crackle shower
+    this.playNoiseBurst({ buf: 'brown', duration: 0.48, filterType: 'lowpass', freqStart: 280, freqEnd: 48, q: 1.4, gainPeak: 0.65 * atten, attack: 0.004, reverbAmt: 0.65 });
+    for (let i = 0; i < 4; i++) {
+      this.playNoiseBurst({ buf: 'white', startOffset: 0.08 + i * 0.09, duration: 0.09, filterType: 'highpass', freqStart: 2600, freqEnd: 1400, q: 0.8, gainPeak: 0.14 * atten, attack: 0.003 });
+    }
+  }
+
+  playCampfireSizzle() {
+    if (!this.ctx || !this.whiteBuf) return;
+    // Cozy campfire roast crackle & sizzle
+    this.playNoiseBurst({ buf: 'white', duration: 0.45, filterType: 'bandpass', freqStart: 4200, freqEnd: 2600, q: 1.2, gainPeak: 0.12, attack: 0.04 });
+    this.playNoiseBurst({ buf: 'pink', startOffset: 0.12, duration: 0.32, filterType: 'bandpass', freqStart: 1800, freqEnd: 1100, q: 1.6, gainPeak: 0.1, attack: 0.03 });
+  }
 }
 
 const sound = new SoundEngine();
@@ -2115,14 +2145,6 @@ const TOWER_DECK_H = 5.1;
   const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
   lantern.position.set(1.35, 2.3, 10.6); dockGroup.add(lantern);
 
-  // Wooden rowboat bobbing beside the dock
-  const boat = new THREE.Group();
-  boat.position.set(-2.9, -0.45, 7.6); boat.rotation.y = 0.22;
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.52, 3.2), logMat);
-  boat.add(hull);
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.1, 0.45), plankMat);
-  seat.position.y = 0.25; boat.add(seat);
-  dockGroup.add(boat);
   scene.add(dockGroup);
 
   // 3. Walk-In Furnished Timber Creek Log Cabin (-78, -68) — Full Round-Log Interior!
@@ -2487,6 +2509,102 @@ const shootingTargets = [];
   });
 }
 
+// ============================================================================
+// MORE FUN: Driveable Pond Rowboat + 3 ATV Stunt Ramps + 3 Thermal Geysers!
+// ============================================================================
+const STUNT_RAMPS = [];
+const GEYSERS = [];
+const fireworks = [];
+const pondBoat = {
+  mesh: new THREE.Group(),
+  speed: 0, yaw: 0.72,
+  x: 11.2, z: -17.8
+};
+{
+  // 1. Realistic Smooth Carved Wooden Rowboat moored by Emerald Pond Dock!
+  const hullMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x7c4b28, roughness: 0.85 });
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0xa47148, roughness: 0.82 });
+  const oarMat = new THREE.MeshStandardMaterial({ color: 0xc49a6c, roughness: 0.75 });
+  const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.88, 2.3, 8, 16), hullMat);
+  hull.rotation.x = Math.PI / 2;
+  hull.scale.set(1.0, 1.0, 0.48);
+  hull.position.y = 0.08;
+  pondBoat.mesh.add(hull);
+  [-0.5, 0.55].forEach(sz => {
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.09, 0.38), seatMat);
+    bench.position.set(0, 0.34, sz);
+    pondBoat.mesh.add(bench);
+  });
+  [-0.86, 0.86].forEach(ox => {
+    const oar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 2.1, 7), oarMat);
+    oar.position.set(ox, 0.38, 0.15);
+    oar.rotation.z = ox > 0 ? -1.15 : 1.15;
+    oar.rotation.y = ox > 0 ? 0.25 : -0.25;
+    pondBoat.mesh.add(oar);
+  });
+  pondBoat.mesh.position.set(pondBoat.x, T.WATER_LEVEL + 0.05, pondBoat.z);
+  pondBoat.mesh.rotation.y = pondBoat.yaw;
+  scene.add(pondBoat.mesh);
+
+  // 2. Three Wooden ATV Stunt Jump Ramps (drive fast up them for BIG AIR!)
+  const rampLogMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x6b472a, roughness: 0.92 });
+  const rampDeckMat = new THREE.MeshStandardMaterial({ color: 0x9c6e44, roughness: 0.84 });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const rampDefs = [
+    { name: 'Meadow Mega-Ramp', x: 18, z: 18, rotY: -0.68, len: 8.6, width: 4.4, height: 2.75 },
+    { name: 'Pond Cove Jump', x: 3, z: -21, rotY: 2.55, len: 7.8, width: 4.2, height: 2.4 },
+    { name: 'Timber Ridge Ramp', x: -42, z: -32, rotY: 0.85, len: 8.4, width: 4.4, height: 2.7 }
+  ];
+  rampDefs.forEach(rd => {
+    const gy = T.getHeight(rd.x, rd.z);
+    const rg = new THREE.Group();
+    rg.position.set(rd.x, gy, rd.z);
+    rg.rotation.y = rd.rotY;
+    const slopeLen = Math.hypot(rd.len, rd.height + 0.5);
+    const slopeAng = Math.atan2(rd.height + 0.5, rd.len);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(rd.width, 0.24, slopeLen), rampDeckMat);
+    deck.position.set(0, (rd.height - 0.5) / 2, 0);
+    deck.rotation.x = slopeAng;
+    deck.receiveShadow = true;
+    rg.add(deck);
+    // Yellow stunt lip stripe at high takeoff edge (-Z in local space!)
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(rd.width + 0.04, 0.14, 0.42), stripeMat);
+    lip.position.set(0, rd.height + 0.06, -rd.len / 2 + 0.2);
+    rg.add(lip);
+    // Sturdy log support posts under the high end & middle
+    [-rd.width / 2 + 0.25, rd.width / 2 - 0.25].forEach(sx => {
+      const hiPost = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, rd.height + 1.8, 8), rampLogMat);
+      hiPost.position.set(sx, (rd.height - 1.8) / 2, -rd.len / 2 + 0.35);
+      rg.add(hiPost);
+      const midPost = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, rd.height * 0.5 + 1.6, 8), rampLogMat);
+      midPost.position.set(sx, (rd.height * 0.5 - 1.6) / 2, 0);
+      rg.add(midPost);
+    });
+    scene.add(rg);
+    STUNT_RAMPS.push({ ...rd, y: gy });
+  });
+
+  // 3. Three Steaming Alpine Thermal Geysers (step on to launch 18m into the sky!)
+  const geyserRockMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x8e9390, roughness: 0.92 });
+  const geyserPoolMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.82 });
+  const geyserSpots = [
+    { name: 'Camp Thermal Geyser', x: 0, z: 22 },
+    { name: 'Emerald Hot Spring', x: 42, z: -52 },
+    { name: 'Ruins Sky Geyser', x: -74, z: 58 }
+  ];
+  geyserSpots.forEach(gs => {
+    const gy = T.getHeight(gs.x, gs.z);
+    const gg = new THREE.Group();
+    gg.position.set(gs.x, gy, gs.z);
+    const mound = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 2.5, 0.85, 14), geyserRockMat);
+    mound.position.y = 0.25; gg.add(mound);
+    const pool = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.15, 14), geyserPoolMat);
+    pool.position.y = 0.66; gg.add(pool);
+    scene.add(gg);
+    GEYSERS.push({ ...gs, y: gy, mistTimer: 0 });
+  });
+}
+
 // Smooth Organic Clouds
 const clouds = [];
 {
@@ -2613,7 +2731,7 @@ const state = {
 
   recoilPitch: 0, recoilZ: 0, boltAnim: 0, muzzleFlashTimer: 0,
   bobPhase: 0, stepAccum: 0, swayX: 0, swayY: 0,
-  traps: 3, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, lastAtvSend: 0, zipline: null,
+  traps: 3, safeMode: false, inBoat: false, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, atvVelY: 0, atvAirTime: 0, atvJumpStart: null, lastAtvSend: 0, zipline: null, geyserCooldown: 0,
   worldTime: 0.44, activeEvent: null, lastNetSend: 0
 };
 
@@ -3643,6 +3761,41 @@ socket.on('trapTriggered', (evt) => {
   }
 });
 
+socket.on('safeModeUpdated', (evt) => {
+  state.safeMode = !!evt.safeMode;
+  if (typeof evt.hp === 'number') state.hp = evt.hp;
+  updateCompassAndZone();
+  showScorePopup(state.safeMode
+    ? '🛡 SAFE MODE ON — Protected from predators, PvP, traps & explosions!'
+    : '⚔ SAFE MODE OFF — PvP & predator combat active!');
+});
+
+socket.on('fireworkLaunched', (evt) => {
+  sound.playFireworkLaunch();
+  const rocket = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+  rocket.position.set(evt.x, evt.y, evt.z);
+  scene.add(rocket);
+  fireworks.push({
+    mesh: rocket,
+    pos: new THREE.Vector3(evt.x, evt.y, evt.z),
+    vel: new THREE.Vector3((Math.random() - 0.5) * 4, 29 + Math.random() * 6, (Math.random() - 0.5) * 4),
+    fuse: 1.05 + Math.random() * 0.25,
+    colors: evt.colors || [0xfef08a, 0xf97316, 0x38bdf8]
+  });
+});
+
+socket.on('stuntConfirmed', (evt) => {
+  sound.playHit(true, true);
+  showScorePopup(`🚀 BIG AIR! ${evt.airTime}s • ${evt.distance}m ATV STUNT JUMP (+${evt.points} pts)`);
+});
+
+socket.on('campfireRoasted', (evt) => {
+  if (typeof evt.hp === 'number') state.hp = evt.hp;
+  state.stamina = 100;
+  sound.playCampfireSizzle();
+  showScorePopup('🔥 ROASTED CAMPFIRE SNACK! (+35 HP & Full Stamina)');
+});
+
 socket.on('outlawSpawned', upsertOutlawClient);
 socket.on('outlawRemoved', ({ id }) => {
   const o = outlawsMap.get(id);
@@ -4096,19 +4249,36 @@ function tryChopTree() {
     state.vel.y = 2.0;
     return;
   }
-  // 2. Dismount ATV if currently driving
+  // 2. Exit Rowboat back onto nearby dock / shore
+  if (state.inBoat) {
+    state.inBoat = false;
+    pondBoat.speed = 0;
+    state.pos.set(dockInfo.x, dockInfo.y + 0.2, dockInfo.z);
+    state.vel.set(0, 0, 0);
+    showScorePopup('🚣 Stepped off the rowboat onto Emerald Dock');
+    return;
+  }
+  // 3. Dismount ATV if currently driving
   if (state.drivingAtvId) {
     dismountAtv();
     return;
   }
-  // 3. Mount nearby ATV!
+  // 4. Mount nearby ATV!
   const nearAtv = findNearbyAtv(5.4);
   if (nearAtv) {
     cancelFishing();
     socket.emit('vehicleMount', { id: nearAtv.data.id });
     return;
   }
-  // 4. Launch on nearby Canopy Zipline!
+  // 5. Hop into Emerald Pond Rowboat!
+  if (Math.hypot(state.pos.x - pondBoat.x, state.pos.z - pondBoat.z) <= 5.5) {
+    state.inBoat = true;
+    pondBoat.speed = 0;
+    state.yaw = pondBoat.yaw;
+    showScorePopup('🚣 PADDLING ROWBOAT • WASD to Paddle • Equip [6] Rod to Fish • E to Exit');
+    return;
+  }
+  // 6. Launch on nearby Canopy Zipline!
   const nearZip = findNearbyZipline();
   if (nearZip) {
     cancelFishing();
@@ -4118,12 +4288,20 @@ function tryChopTree() {
     showScorePopup(`⚡ RIDING ${nearZip.name.toUpperCase()}! (Press E to drop)`);
     return;
   }
-  // 5. Loot landed Supply Drop
+  // 7. Loot landed Supply Drop
   if (supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2) {
     socket.emit('lootCrate');
     return;
   }
-  // 6. Chop nearby pine tree for Wood
+  // 8. Roast snack at Campfire or Cabin Fireplace!
+  const cf = worldObjects.campfire;
+  const nearCamp = Math.hypot(state.pos.x - cf.x, state.pos.z - cf.z) <= 4.8;
+  const nearCabFire = Math.hypot(state.pos.x - cabinInfo.x, state.pos.z - cabinInfo.z) <= 5.2;
+  if (nearCamp || nearCabFire) {
+    socket.emit('campfireRoast');
+    return;
+  }
+  // 9. Chop nearby pine tree for Wood
   socket.emit('chopTree');
 }
 
@@ -4321,6 +4499,7 @@ camFpBtn.addEventListener('click', () => setCameraMode('fp'));
 camTpBtn.addEventListener('click', () => setCameraMode('tp'));
 sensSlider.addEventListener('input', () => { state.sensitivity = parseFloat(sensSlider.value); sensVal.textContent = `${state.sensitivity.toFixed(1)}x`; });
 chatToggleBtn.addEventListener('click', () => toggleChatPanel());
+pvpZonePillEl.addEventListener('click', () => { if (state.joined) socket.emit('toggleSafeMode'); });
 
 chatForm.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -4446,6 +4625,8 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'Digit7') switchWeapon('hammer');
   else if (e.code === 'KeyB') switchWeapon(state.weapon === 'hammer' ? (state.lastCombatWeapon || 'rifle') : 'hammer');
   else if (e.code === 'KeyE') tryChopTree();
+  else if (e.code === 'KeyP') socket.emit('toggleSafeMode');
+  else if (e.code === 'KeyJ') socket.emit('launchFirework', { x: state.pos.x, y: state.pos.y + 1.8, z: state.pos.z });
   else if (e.code === 'KeyH') socket.emit('useMedkit');
   else if (e.code === 'KeyZ' && state.weapon === 'hammer') cycleBuildPiece(-1);
   else if (e.code === 'KeyX' && state.weapon === 'hammer') cycleBuildPiece(1);
@@ -4552,6 +4733,17 @@ function getWalkableSurfaceHeight(x, z, currentY) {
   // 5. Eagle Peak Wooden Platform
   if (Math.abs(x - peakInfo.x) <= 3.2 && Math.abs(z - peakInfo.z) <= 3.2) {
     highest = Math.max(highest, peakInfo.y + 0.46);
+  }
+
+  // 5B. Timber ATV Stunt Jump Ramps (local +Z low -> local -Z high takeoff lip!)
+  for (let i = 0; i < STUNT_RAMPS.length; i++) {
+    const rm = STUNT_RAMPS[i];
+    const { lx, lz } = worldToLocalXZ(x, z, rm.x, rm.z, rm.rotY);
+    if (Math.abs(lx) <= rm.width * 0.52 && Math.abs(lz) <= rm.len * 0.52) {
+      const t = THREE.MathUtils.clamp((rm.len * 0.5 - lz) / rm.len, 0, 1);
+      const rY = rm.y - 0.3 + t * (rm.height + 0.42);
+      if (currentY >= rY - 1.4) highest = Math.max(highest, rY);
+    }
   }
 
   // 6. Player-Built Walkable Floors, Stairs, Cabins, Lodges, Treehouses & Hunting Towers!
@@ -4785,6 +4977,18 @@ function renderRadar(elapsed) {
     ctx.fillStyle = '#fb923c';
     ctx.beginPath(); ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2); ctx.fill();
   }
+  GEYSERS.forEach(gs => {
+    const p = toRadar(gs.x, gs.z);
+    if (p.dist > range) return;
+    ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2); ctx.stroke();
+  });
+  STUNT_RAMPS.forEach(rm => {
+    const p = toRadar(rm.x, rm.z);
+    if (p.dist > range) return;
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
+  });
 
   // Player-built cabins, lodges, treehouses, towers & campfires on radar
   for (const { data: b } of buildingsMap.values()) {
@@ -4905,8 +5109,13 @@ function updateCompassAndZone() {
   locationLabelEl.textContent = loc.name;
 
   const inSafe = Math.hypot(state.pos.x - T.CAMP_CENTER.x, state.pos.z - T.CAMP_CENTER.z) <= 16;
-  pvpZonePillEl.className = inSafe ? 'safe' : 'pvp';
-  pvpZonePillEl.textContent = inSafe ? '🛡 SAFE CAMP' : '⚔ PVP ZONE';
+  if (state.safeMode) {
+    pvpZonePillEl.className = 'safe';
+    pvpZonePillEl.textContent = '🛡 SAFE MODE [P]';
+  } else {
+    pvpZonePillEl.className = inSafe ? 'safe' : 'pvp';
+    pvpZonePillEl.textContent = inSafe ? '🛡 SAFE CAMP [P]' : '⚔ PVP ZONE [P]';
+  }
 }
 
 function animateHunterMesh(mesh, moveState, aiming, crouching, pitch, dt) {
@@ -5209,13 +5418,50 @@ function animate() {
       }
       // Keep ATV from clipping straight through trees/rocks/cabin
       resolveWorldCollisions(atv.mesh.position);
-      const atvGround = getWalkableSurfaceHeight(atv.mesh.position.x, atv.mesh.position.z, atv.mesh.position.y + 0.5);
-      atv.mesh.position.y = THREE.MathUtils.lerp(atv.mesh.position.y, atvGround, Math.min(1, dt * 16));
+      const atvGround = getWalkableSurfaceHeight(atv.mesh.position.x, atv.mesh.position.z, atv.mesh.position.y + 0.6);
 
-      // Align ATV pitch smoothly to hillside slopes!
+      // Check if driving fast up one of the 3 Stunt Ramps for BIG AIR launch!
+      let onRamp = false;
+      for (let i = 0; i < STUNT_RAMPS.length; i++) {
+        const rm = STUNT_RAMPS[i];
+        const { lx, lz } = worldToLocalXZ(atv.mesh.position.x, atv.mesh.position.z, rm.x, rm.z, rm.rotY);
+        if (Math.abs(lx) <= rm.width * 0.52 && Math.abs(lz) <= rm.len * 0.52) {
+          onRamp = true;
+          if (lz < -rm.len * 0.25 && state.atvSpeed > 8.5 && state.atvVelY < 4) {
+            state.atvVelY = Math.min(13.5, state.atvSpeed * 0.56);
+            state.atvAirTime = 0.01;
+            state.atvJumpStart = new THREE.Vector3(atv.mesh.position.x, atv.mesh.position.y, atv.mesh.position.z);
+          }
+        }
+      }
+
+      if (atv.mesh.position.y > atvGround + 0.15 || state.atvVelY > 0.1) {
+        state.atvVelY -= 19.5 * dt;
+        atv.mesh.position.y += state.atvVelY * dt;
+        state.atvAirTime += dt;
+        if (atv.mesh.position.y <= atvGround) {
+          atv.mesh.position.y = atvGround;
+          if (state.atvAirTime >= 0.55 && state.atvJumpStart) {
+            const jDist = Math.hypot(atv.mesh.position.x - state.atvJumpStart.x, atv.mesh.position.z - state.atvJumpStart.z);
+            if (jDist >= 9) socket.emit('stuntBonus', { airTime: state.atvAirTime, distance: jDist });
+            state.cameraShake = Math.max(state.cameraShake, 0.35);
+          }
+          state.atvVelY = 0;
+          state.atvAirTime = 0;
+          state.atvJumpStart = null;
+        }
+      } else {
+        atv.mesh.position.y = THREE.MathUtils.lerp(atv.mesh.position.y, atvGround, Math.min(1, dt * 16));
+        state.atvVelY = 0;
+        if (!onRamp) { state.atvAirTime = 0; state.atvJumpStart = null; }
+      }
+
+      // Align ATV pitch smoothly to hillside slopes or airborne jump angle!
       const fwdH = T.getHeight(atv.mesh.position.x - Math.sin(yawA) * 1.1, atv.mesh.position.z - Math.cos(yawA) * 1.1);
       const backH = T.getHeight(atv.mesh.position.x + Math.sin(yawA) * 1.1, atv.mesh.position.z + Math.cos(yawA) * 1.1);
-      const targetPitchA = THREE.MathUtils.clamp(Math.atan2(fwdH - backH, 2.2), -0.45, 0.45);
+      const targetPitchA = state.atvAirTime > 0.05
+        ? THREE.MathUtils.clamp(state.atvVelY * 0.045, -0.45, 0.45)
+        : THREE.MathUtils.clamp(Math.atan2(fwdH - backH, 2.2), -0.45, 0.45);
       atv.mesh.rotation.order = 'YXZ';
       atv.mesh.rotation.x = THREE.MathUtils.lerp(atv.mesh.rotation.x, targetPitchA, Math.min(1, dt * 10));
 
@@ -5238,6 +5484,32 @@ function animate() {
           yaw: atv.mesh.rotation.y, speed: state.atvSpeed, steer: state.atvSteer
         });
       }
+    } else if (state.inBoat) {
+      // === DRIVEABLE EMERALD POND ROWBOAT PHYSICS ===
+      sound.updateAtvEngine(false, 0);
+      sound.updateZiplineSound(false, 0);
+      if (inputForward > 0) pondBoat.speed = Math.min(8.5, pondBoat.speed + 9.0 * dt);
+      else if (inputForward < 0) pondBoat.speed = Math.max(-4.5, pondBoat.speed - 8.0 * dt);
+      else pondBoat.speed = THREE.MathUtils.lerp(pondBoat.speed, 0, Math.min(1, dt * 2.8));
+
+      pondBoat.yaw -= inputRight * 2.0 * dt;
+      const bnx = pondBoat.x - Math.sin(pondBoat.yaw) * pondBoat.speed * dt;
+      const bnz = pondBoat.z - Math.cos(pondBoat.yaw) * pondBoat.speed * dt;
+      // Stay cleanly inside Emerald Pond water!
+      if (T.getHeight(bnx, bnz) < T.WATER_LEVEL - 0.15) {
+        pondBoat.x = bnx;
+        pondBoat.z = bnz;
+      } else {
+        pondBoat.speed *= -0.25;
+      }
+      pondBoat.mesh.position.set(pondBoat.x, T.WATER_LEVEL + 0.04 + Math.sin(elapsed * 2.4) * 0.045, pondBoat.z);
+      pondBoat.mesh.rotation.y = pondBoat.yaw;
+      if (Math.abs(pondBoat.speed) > 1.2 && Math.random() < dt * 4) spawnWaterRipple(pondBoat.x, pondBoat.z, 0xe0f2fe);
+      state.pos.set(pondBoat.x, T.WATER_LEVEL + 0.42, pondBoat.z);
+      state.vel.set(0, 0, 0);
+      state.onGround = true;
+      horizSpeed = Math.abs(pondBoat.speed);
+      state.moveState = 'idle';
     } else {
       sound.updateAtvEngine(false, 0);
       sound.updateZiplineSound(false, 0);
@@ -5277,6 +5549,76 @@ function animate() {
         state.bobPhase += dt * (wantsSprint ? 13 : 8.5);
         state.stepAccum += dt * (wantsSprint ? 3.1 : 1.9);
         if (state.stepAccum >= 1) { state.stepAccum = 0; sound.playFootstep(inShallowWater); }
+      }
+
+      // Check Steaming Alpine Thermal Geysers (18m sky launch!)
+      if (state.geyserCooldown > 0) state.geyserCooldown -= dt;
+      else {
+        for (let i = 0; i < GEYSERS.length; i++) {
+          const gs = GEYSERS[i];
+          if (Math.hypot(state.pos.x - gs.x, state.pos.z - gs.z) <= 1.85 && Math.abs(state.pos.y - gs.y) <= 1.5) {
+            state.vel.y = 18.2;
+            state.onGround = false;
+            state.geyserCooldown = 1.4;
+            sound.playGeyserLaunch();
+            showScorePopup(`💦 ${gs.name.toUpperCase()} BOOST!`);
+            for (let k = 0; k < 12; k++) {
+              const sp = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.72, depthWrite: false }));
+              sp.position.set(gs.x + (Math.random() - 0.5) * 1.1, gs.y + 0.9, gs.z + (Math.random() - 0.5) * 1.1);
+              scene.add(sp);
+              impactParticles.push({ mesh: sp, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 9 + Math.random() * 8, (Math.random() - 0.5) * 3), life: 0.95, maxLife: 0.95, isBlood: false });
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    // Ambient Geyser Steam Puffs, Idle Rowboat Bobbing & Sky Fireworks!
+    if (!state.inBoat) {
+      pondBoat.mesh.position.set(pondBoat.x, T.WATER_LEVEL + 0.04 + Math.sin(elapsed * 2.2) * 0.04, pondBoat.z);
+    }
+    for (let i = 0; i < GEYSERS.length; i++) {
+      const gs = GEYSERS[i];
+      gs.mistTimer -= dt;
+      if (gs.mistTimer <= 0) {
+        gs.mistTimer = 0.24;
+        const m = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.4, depthWrite: false }));
+        m.position.set(gs.x + (Math.random() - 0.5) * 0.7, gs.y + 0.75, gs.z + (Math.random() - 0.5) * 0.7);
+        scene.add(m);
+        gunSmokePuffs.push({ mesh: m, vel: new THREE.Vector3((Math.random() - 0.5) * 0.4, 3.2 + Math.random() * 1.8, (Math.random() - 0.5) * 0.4), life: 1.1, maxLife: 1.1 });
+      }
+    }
+    for (let i = fireworks.length - 1; i >= 0; i--) {
+      const fw = fireworks[i];
+      fw.fuse -= dt;
+      fw.pos.addScaledVector(fw.vel, dt);
+      fw.vel.y -= 6.5 * dt;
+      fw.mesh.position.copy(fw.pos);
+      if (Math.random() < dt * 24) {
+        const tr = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.65, depthWrite: false }));
+        tr.scale.setScalar(0.5); tr.position.copy(fw.pos); scene.add(tr);
+        impactParticles.push({ mesh: tr, vel: new THREE.Vector3((Math.random() - 0.5) * 1.2, -1.5, (Math.random() - 0.5) * 1.2), life: 0.35, maxLife: 0.35, isBlood: false });
+      }
+      if (fw.fuse <= 0) {
+        scene.remove(fw.mesh);
+        sound.playFireworkBurst(state.pos.distanceTo(fw.pos));
+        for (let s = 0; s < 34; s++) {
+          const col = fw.colors[s % fw.colors.length];
+          const star = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1.0 }));
+          star.scale.setScalar(1.35);
+          star.position.copy(fw.pos);
+          scene.add(star);
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          const spd = 7.5 + Math.random() * 9.5;
+          impactParticles.push({
+            mesh: star,
+            vel: new THREE.Vector3(Math.sin(phi) * Math.cos(theta) * spd, Math.cos(phi) * spd + 3.5, Math.sin(phi) * Math.sin(theta) * spd),
+            life: 1.35 + Math.random() * 0.5, maxLife: 1.85, isBlood: false
+          });
+        }
+        fireworks.splice(i, 1);
       }
     }
 
@@ -5360,17 +5702,23 @@ function animate() {
       }
     }
 
-    // Universal Context Interact Prompt (ATV / Zipline / Supply Drop)
+    // Universal Context Interact Prompt (ATV / Boat / Zipline / Campfire / Supply Drop)
     let interactText = '';
     if (state.zipline) interactText = '⚡ Press [E] to Drop Off Zipline';
-    else if (state.drivingAtvId) interactText = `🏍 ${Math.round(Math.abs(state.atvSpeed) * 2.2)} MPH • [WASD] Drive • [E] Dismount ATV`;
+    else if (state.inBoat) interactText = '🚣 [WASD] Paddle Rowboat • Equip [6] Rod to Fish • [E] Exit to Dock';
+    else if (state.drivingAtvId) interactText = `🏍 ${Math.round(Math.abs(state.atvSpeed) * 2.2)} MPH • [WASD] Drive • Hit Yellow Ramps for Stunts! • [E] Dismount`;
     else {
       const nearAtv = findNearbyAtv(5.4);
+      const nearBoat = Math.hypot(state.pos.x - pondBoat.x, state.pos.z - pondBoat.z) <= 5.5;
       const nearZip = findNearbyZipline();
       const nearCrate = !!(supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2);
+      const cf = worldObjects.campfire;
+      const nearFire = Math.hypot(state.pos.x - cf.x, state.pos.z - cf.z) <= 4.8 || Math.hypot(state.pos.x - cabinInfo.x, state.pos.z - cabinInfo.z) <= 5.2;
       if (nearAtv) interactText = `🏍 Press [E] to Drive ${nearAtv.data.name}`;
+      else if (nearBoat) interactText = '🚣 Press [E] to Paddle Emerald Pond Rowboat!';
       else if (nearZip) interactText = `⚡ Press [E] to Ride ${nearZip.name}`;
       else if (nearCrate) interactText = '📦 Press [E] to Loot Supply Drop! (+300 pts, +150 Wood, Traps & Medkits)';
+      else if (nearFire) interactText = '🔥 Press [E] to Roast Campfire Snack (+35 HP & Full Stamina)';
     }
     if (interactText) {
       cratePromptEl.textContent = interactText;
