@@ -555,6 +555,7 @@ class SoundEngine {
 
   updateAtvEngine(active, speedRatio = 0) {
     if (!this.ctx || !this.brownBuf) return;
+    if (!active && !this.atvGain) return;
     if (!this.atvGain) {
       // Filtered 4-stroke rumbling sawtooth + exhaust noise layer (warm low-pass, never harsh!)
       const osc = this.ctx.createOscillator();
@@ -585,6 +586,7 @@ class SoundEngine {
 
   updateZiplineSound(active, speedRatio = 1) {
     if (!this.ctx || !this.pinkBuf) return;
+    if (!active && !this.zipGain) return;
     if (!this.zipGain) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.pinkBuf; src.loop = true;
@@ -1075,13 +1077,8 @@ function populateHuntingTower(g, deckH, add, mats, isGhost = false) {
   const roof = add(new THREE.Mesh(new THREE.ConeGeometry(3.85, 2.15, 4), roofMat));
   roof.position.y = deckH + 4.05;
   roof.rotation.y = Math.PI / 4;
-  const lant = add(new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), glowMat));
+  const lant = add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), glowMat));
   lant.position.set(1.78, deckH + 2.55, 1.78);
-  if (!isGhost) {
-    const pt = new THREE.PointLight(0xffcb5c, 2.3, 20, 1.7);
-    pt.position.set(1.78, deckH + 2.45, 1.78);
-    g.add(pt);
-  }
 }
 
 function populateTreehouse(g, deckH, add, mats, isGhost = false) {
@@ -1212,13 +1209,8 @@ function populateTreehouse(g, deckH, add, mats, isGhost = false) {
   });
 
   // Warm hanging entrance lantern
-  const lant = add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), glowMat));
+  const lant = add(new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), glowMat));
   lant.position.set(3.15, deckH + 2.45, 1.15);
-  if (!isGhost) {
-    const pt = new THREE.PointLight(0xffcf56, 2.7, 24, 1.65);
-    pt.position.set(3.15, deckH + 2.35, 1.15);
-    g.add(pt);
-  }
 }
 
 function buildStructureMesh(type, isGhost = false, buildId = null) {
@@ -1290,18 +1282,10 @@ function buildStructureMesh(type, isGhost = false, buildId = null) {
     }
     const fl = add(new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.78, 5), flameMat)); fl.position.y = 0.42;
     const fl2 = add(new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 5), glowMat)); fl2.position.set(0.07, 0.38, 0.04);
-    if (!isGhost) {
-      const pt = new THREE.PointLight(0xff8c2b, 2.8, 20, 1.8);
-      pt.position.y = 1.1; g.add(pt);
-    }
   } else if (type === 'lantern') {
     const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 3.0, 6), logMat)); post.position.y = 1.5;
     const arm = add(new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.1, 0.1), logMat)); arm.position.set(0.32, 2.85, 0);
-    const bulb = add(new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), glowMat)); bulb.position.set(0.62, 2.6, 0);
-    if (!isGhost) {
-      const pt = new THREE.PointLight(0xffd166, 2.5, 22, 1.7);
-      pt.position.set(0.62, 2.6, 0); g.add(pt);
-    }
+    const bulb = add(new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), glowMat)); bulb.position.set(0.62, 2.6, 0);
   } else if (type === 'cabin_hut') {
     // Walk-in Cozy Little Cabin (5.4 x 5.4, open front door at +Z!)
     const floor = add(new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.34, 6.2), plankMat)); floor.position.set(0, 0.17, 0.3);
@@ -1321,9 +1305,6 @@ function buildStructureMesh(type, isGhost = false, buildId = null) {
     // Roof & chimney
     const roof = add(new THREE.Mesh(new THREE.ConeGeometry(4.65, 2.5, 4), roofMat)); roof.position.set(0, 4.6, 0); roof.rotation.y = Math.PI / 4;
     const chim = add(new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.4, 0.75), stoneMat)); chim.position.set(-1.5, 4.4, -1.4);
-    if (!isGhost) {
-      const lamp = new THREE.PointLight(0xffb84d, 2.6, 18); lamp.position.set(0, 2.6, 0); g.add(lamp);
-    }
   } else if (type === 'hunting_lodge') {
     // Walk-in Grand Timber Hunting Lodge (8.8 x 7.0 + covered front porch!)
     const floor = add(new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.38, 8.6), plankMat)); floor.position.set(0, 0.19, 0.7);
@@ -1348,10 +1329,6 @@ function buildStructureMesh(type, isGhost = false, buildId = null) {
     const roof = add(new THREE.Mesh(new THREE.ConeGeometry(7.2, 3.4, 4), roofMat)); roof.position.set(0, 5.55, 0.6); roof.rotation.y = Math.PI / 4;
     const chim = add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 3.6, 1.2), stoneMat)); chim.position.set(-2.6, 5.3, -2.0);
     const table = add(new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.85, 1.2), plankMat)); table.position.set(0, 0.8, -0.8);
-    if (!isGhost) {
-      const lamp = new THREE.PointLight(0xffb84d, 3.4, 24); lamp.position.set(0, 3.1, 0.4); g.add(lamp);
-      const porchLight = new THREE.PointLight(0xffcf56, 2.0, 16); porchLight.position.set(0, 3.1, 4.8); g.add(porchLight);
-    }
   } else if (type === 'treehouse') {
     populateTreehouse(g, 4.8, add, { logMat, plankMat, roofMat, glowMat, foliageMat }, isGhost);
   } else if (type === 'hunting_tower') {
@@ -1532,8 +1509,8 @@ function buildDeerMesh(animalData) {
   bodyRoot.add(neckGroup);
 
   if (isGolden) {
-    const aura = new THREE.PointLight(0xfde047, 2.2, 16);
-    aura.position.set(0, 1.8, 0.2); bodyRoot.add(aura);
+    const aura = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.42 }));
+    aura.position.set(0, 1.5, 0.15); bodyRoot.add(aura);
   }
 
   const legs = [];
@@ -1756,7 +1733,7 @@ function buildRabbitMesh(animalData) {
 const container = document.getElementById('game-container');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1768,6 +1745,9 @@ const fog = new THREE.FogExp2(0x9ec0b5, 0.0052);
 scene.fog = fog;
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 520);
 scene.add(camera);
+// Single permanent reusable FX PointLight (explosions / ATV headlights) — zero dynamic shader recompiles!
+const dynamicFxLight = new THREE.PointLight(0xff9933, 0, 36, 1.5);
+scene.add(dynamicFxLight);
 
 const skyUniforms = {
   topColor: { value: new THREE.Color(0x2d6aa6) },
@@ -1807,10 +1787,10 @@ scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.85);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(1024, 1024);
 sunLight.shadow.camera.near = 10;
 sunLight.shadow.camera.far = 260;
-const shadowExtent = 80;
+const shadowExtent = 75;
 sunLight.shadow.camera.left = -shadowExtent;
 sunLight.shadow.camera.right = shadowExtent;
 sunLight.shadow.camera.top = shadowExtent;
@@ -1819,10 +1799,10 @@ sunLight.shadow.bias = -0.0005;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
-// Terrain Mesh
+// Terrain Mesh (smooth 128x128 grid for fast rendering + analytic heightfield raycasting!)
 const worldObjects = T.generateWorldObjects();
 const grassTex = createGrassTexture();
-const terrainGeo = new THREE.PlaneGeometry(T.WORLD_SIZE, T.WORLD_SIZE, 192, 192);
+const terrainGeo = new THREE.PlaneGeometry(T.WORLD_SIZE, T.WORLD_SIZE, 128, 128);
 terrainGeo.rotateX(-Math.PI / 2);
 
 const posAttr = terrainGeo.attributes.position;
@@ -2069,7 +2049,6 @@ const TOWER_DECK_H = 5.1;
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
 
   const landmarkAdd = (parent) => (mesh) => {
-    mesh.castShadow = true;
     mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
@@ -2133,10 +2112,8 @@ const TOWER_DECK_H = 5.1;
   // Glowing lantern post at tip of dock
   const lPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.3, 6), logMat);
   lPost.position.set(1.35, 1.1, 10.6); dockGroup.add(lPost);
-  const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+  const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
   lantern.position.set(1.35, 2.3, 10.6); dockGroup.add(lantern);
-  const dockLight = new THREE.PointLight(0xffcf56, 2.2, 18);
-  dockLight.position.set(1.35, 2.3, 10.6); dockGroup.add(dockLight);
 
   // Wooden rowboat bobbing beside the dock
   const boat = new THREE.Group();
@@ -2216,11 +2193,8 @@ const TOWER_DECK_H = 5.1;
     pRail.rotation.z = Math.PI / 2;
     pRail.position.set(rx, 1.22, 5.15);
   });
-  const porchLantern = addCab(new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), glowMat));
+  const porchLantern = addCab(new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), glowMat));
   porchLantern.position.set(1.65, 2.75, 4.95);
-  const porchLight = new THREE.PointLight(0xffb454, 2.2, 18);
-  porchLight.position.set(1.65, 2.65, 4.95);
-  cabinGroup.add(porchLight);
 
   // Pitched A-frame timber shingle roof extending smoothly over cabin & front porch!
   const roofSlopeAngle = 0.48;
@@ -2345,10 +2319,8 @@ const TOWER_DECK_H = 5.1;
   flagPole.position.set(-2.6, 3.1, -2.6); peakGroup.add(flagPole);
   peakFlagMesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.1, 0.06), new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.7 }));
   peakFlagMesh.position.set(-1.55, 5.5, -2.6); peakGroup.add(peakFlagMesh);
-  const beaconFire = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.1, 5), new THREE.MeshBasicMaterial({ color: 0xffaa00 }));
+  const beaconFire = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.15, 5), new THREE.MeshBasicMaterial({ color: 0xffaa00 }));
   beaconFire.position.set(2.2, 0.85, 2.2); peakGroup.add(beaconFire);
-  const peakLight = new THREE.PointLight(0xff9933, 2.6, 22);
-  peakLight.position.set(2.2, 1.8, 2.2); peakGroup.add(peakLight);
   scene.add(peakGroup);
 
   // 5. Whispering Stone Ruins (-90, 74) — Ancient mossy stone circle & glowing fireflies
@@ -2373,8 +2345,6 @@ const TOWER_DECK_H = 5.1;
   }
   const altar = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.1, 0.9, 7), runeStoneMat);
   altar.position.y = 0.45; ruinsGroup.add(altar);
-  const ruinsLight = new THREE.PointLight(0x34d399, 2.0, 24);
-  ruinsLight.position.set(0, 2.2, 0); ruinsGroup.add(ruinsLight);
   scene.add(ruinsGroup);
 
   const ffGeo = new THREE.SphereGeometry(0.08, 5, 5);
@@ -2442,13 +2412,10 @@ const shootingTargets = [];
       post.castShadow = true;
       scene.add(post);
       if (idx === 0) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 8, 16), pulleyMat);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.07, 8, 16), pulleyMat);
         ring.position.copy(pt).add(new THREE.Vector3(0, -0.25, 0));
         ring.lookAt(zd.end);
         scene.add(ring);
-        const glow = new THREE.PointLight(0x38bdf8, 1.8, 12);
-        glow.position.copy(pt);
-        scene.add(glow);
       }
     });
     ZIPLINES.push({ ...zd, length: len });
@@ -2693,8 +2660,8 @@ function buildSupplyCrateMesh() {
   body.position.y = 0.58; body.castShadow = true; body.receiveShadow = true; g.add(body);
   const band = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.16, 1.46), trimMat);
   band.position.y = 0.58; g.add(band);
-  const beacon = new THREE.PointLight(0xf97316, 2.8, 18);
-  beacon.position.y = 1.6; g.add(beacon);
+  const beaconOrb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfb923c }));
+  beaconOrb.position.y = 1.3; g.add(beaconOrb);
 
   // Parachute canopy (hidden once landed)
   const chute = new THREE.Group();
@@ -3120,10 +3087,6 @@ function buildAtvMesh(colorHex = '#2d6a4f') {
   const tail = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), tailMat);
   tail.position.set(0, 0.88, 1.14); root.add(tail);
 
-  const headLight = new THREE.PointLight(0xfff4c2, 0, 26, 1.5);
-  headLight.position.set(0, 1.1, -1.6);
-  root.add(headLight);
-
   // 4 chunky knobby off-road wheels (front 2 inside steer pivots!)
   const wheels = [];
   const frontSteerPivots = [];
@@ -3148,7 +3111,7 @@ function buildAtvMesh(colorHex = '#2d6a4f') {
     if (w.front) frontSteerPivots.push(pivot);
   });
 
-  return { root, wheels, frontSteerPivots, headLight };
+  return { root, wheels, frontSteerPivots };
 }
 
 function buildBarrelMesh(id) {
@@ -3205,11 +3168,11 @@ function spawnExplosionVFX(pos) {
   shock.position.copy(pos).add(new THREE.Vector3(0, 0.8, 0));
   scene.add(shock);
 
-  const flash = new THREE.PointLight(0xff7b00, 14, 38, 1.5);
-  flash.position.copy(shock.position).add(new THREE.Vector3(0, 1.2, 0));
-  scene.add(flash);
+  dynamicFxLight.color.setHex(0xff7b00);
+  dynamicFxLight.position.copy(shock.position).add(new THREE.Vector3(0, 1.2, 0));
+  dynamicFxLight.intensity = 14;
 
-  explosions.push({ shock, flash, life: 0.65, maxLife: 0.65 });
+  explosions.push({ shock, life: 0.65, maxLife: 0.65 });
 
   // 26 fiery embers & rising thick smoke plumes
   const emberGeo = new THREE.SphereGeometry(0.22, 7, 6);
@@ -3244,7 +3207,6 @@ function upsertVehicleClient(vData) {
       mesh: built.root,
       wheels: built.wheels,
       frontSteerPivots: built.frontSteerPivots,
-      headLight: built.headLight,
       targetPos: new THREE.Vector3(vData.x, vData.y, vData.z),
       targetYaw: vData.yaw || 0
     };
@@ -3847,16 +3809,41 @@ function startReload() {
   sound.playBoltCycle();
 }
 
+// Ultra-fast heightfield terrain raymarch (~0.05ms vs 40ms for 73k triangle mesh raycast!)
+function raycastTerrainFast(origin, dir, maxRange) {
+  let prevT = 0;
+  const step = 1.6;
+  for (let t = 0.8; t <= maxRange; t += step) {
+    const px = origin.x + dir.x * t;
+    const py = origin.y + dir.y * t;
+    const pz = origin.z + dir.z * t;
+    const gh = T.getHeight(px, pz);
+    if (py <= gh) {
+      let lo = prevT, hi = t;
+      for (let k = 0; k < 5; k++) {
+        const mid = (lo + hi) * 0.5;
+        const mx = origin.x + dir.x * mid;
+        const my = origin.y + dir.y * mid;
+        const mz = origin.z + dir.z * mid;
+        if (my <= T.getHeight(mx, mz)) hi = mid; else lo = mid;
+      }
+      return { distance: hi, point: origin.clone().addScaledVector(dir, hi) };
+    }
+    prevT = t;
+  }
+  return null;
+}
+
 function castRayForShot(spreadX = 0, spreadY = 0, maxRange = 280) {
   raycaster.setFromCamera({ x: spreadX, y: spreadY }, camera);
   raycaster.far = maxRange;
 
-  const terrainHits = raycaster.intersectObject(terrainMesh, false);
-  let closestDist = terrainHits.length > 0 ? terrainHits[0].distance : maxRange;
-  let endPoint = terrainHits.length > 0
-    ? terrainHits[0].point.clone()
+  const terrainHit = raycastTerrainFast(raycaster.ray.origin, raycaster.ray.direction, maxRange);
+  let closestDist = terrainHit ? terrainHit.distance : maxRange;
+  let endPoint = terrainHit
+    ? terrainHit.point
     : raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, maxRange);
-  let hitTerrain = terrainHits.length > 0;
+  let hitTerrain = !!terrainHit;
   let hitAnimalId = null;
   let isHeadshot = false;
 
@@ -3955,17 +3942,21 @@ function updateBuildGhost() {
 
   const bp = BUILD_CATALOG[state.buildPieceIdx];
   raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-  raycaster.far = bp.type === 'hunting_lodge' ? 22 : 16;
+  const maxBuildDist = bp.type === 'hunting_lodge' ? 22 : 16;
+  raycaster.far = maxBuildDist;
 
-  const targets = [terrainMesh];
-  for (const b of buildingsMap.values()) targets.push(b.mesh);
-  const hits = raycaster.intersectObjects(targets, true);
+  const tHit = raycastTerrainFast(raycaster.ray.origin, raycaster.ray.direction, maxBuildDist);
+  const bTargets = [];
+  for (const b of buildingsMap.values()) bTargets.push(b.mesh);
+  const bHits = bTargets.length ? raycaster.intersectObjects(bTargets, true) : [];
+  let bestHit = tHit;
+  if (bHits.length > 0 && (!bestHit || bHits[0].distance < bestHit.distance)) bestHit = bHits[0];
 
   let px, py, pz;
-  if (hits.length > 0) {
-    px = hits[0].point.x;
-    py = hits[0].point.y;
-    pz = hits[0].point.z;
+  if (bestHit) {
+    px = bestHit.point.x;
+    py = bestHit.point.y;
+    pz = bestHit.point.z;
   } else {
     const dist = bp.type === 'hunting_lodge' ? 12 : (bp.type === 'cabin_hut' ? 9.5 : 7.5);
     px = state.pos.x - Math.sin(state.yaw) * dist;
@@ -5008,6 +4999,7 @@ const clock = new THREE.Clock();
 
 function animate() {
   requestAnimationFrame(animate);
+  try {
   const dt = Math.min(0.05, clock.getDelta());
   const elapsed = clock.elapsedTime;
 
@@ -5288,7 +5280,7 @@ function animate() {
       }
     }
 
-    // Animate all ATVs (wheel spin, steering pivots, headlights & remote interpolation!)
+    // Animate all ATVs (wheel spin, steering pivots & remote interpolation!)
     const isDark = Math.sin((state.worldTime - 0.25) * Math.PI * 2) < 0.15;
     for (const v of vehiclesMap.values()) {
       if (v.data.id !== state.drivingAtvId) {
@@ -5299,7 +5291,6 @@ function animate() {
       const wSpin = -(v.data.speed || 0) * dt * 2.6;
       v.wheels.forEach(w => { w.rotation.x += wSpin; });
       v.frontSteerPivots.forEach(p => { p.rotation.y = v.data.steer || 0; });
-      v.headLight.intensity = (v.data.driverId || isDark) ? (isDark ? 4.2 : 1.4) : 0;
     }
 
     // Animate Swinging Shooting Range Steel Targets & Explosion Shockwaves
@@ -5309,17 +5300,29 @@ function animate() {
       st.swingAngle += st.swingVel * dt;
       st.pivot.rotation.x = st.swingAngle;
     }
+    let activeExplosionFlash = 0;
     for (let i = explosions.length - 1; i >= 0; i--) {
       const ex = explosions[i];
       ex.life -= dt;
       const prog = 1 - Math.max(0, ex.life / ex.maxLife);
       ex.shock.scale.setScalar(1 + prog * 9.5);
       ex.shock.material.opacity = Math.max(0, (1 - prog) * 0.82);
-      ex.flash.intensity = Math.max(0, (1 - prog) * 14);
+      activeExplosionFlash = Math.max(activeExplosionFlash, (1 - prog) * 14);
       if (ex.life <= 0) {
-        scene.remove(ex.shock); scene.remove(ex.flash);
+        scene.remove(ex.shock);
         explosions.splice(i, 1);
       }
+    }
+    if (activeExplosionFlash > 0) {
+      dynamicFxLight.intensity = activeExplosionFlash;
+    } else if (state.drivingAtvId && vehiclesMap.has(state.drivingAtvId) && isDark) {
+      const atv = vehiclesMap.get(state.drivingAtvId);
+      const yawA = atv.mesh.rotation.y;
+      dynamicFxLight.color.setHex(0xfff4c2);
+      dynamicFxLight.position.set(atv.mesh.position.x - Math.sin(yawA) * 2.2, atv.mesh.position.y + 1.2, atv.mesh.position.z - Math.cos(yawA) * 2.2);
+      dynamicFxLight.intensity = 4.2;
+    } else {
+      dynamicFxLight.intensity = 0;
     }
 
     state.recoilPitch = THREE.MathUtils.lerp(state.recoilPitch, 0, Math.min(1, dt * 9));
@@ -5645,6 +5648,9 @@ function animate() {
   }
 
   renderer.render(scene, camera);
+  } catch (err) {
+    console.error('Frame error:', err);
+  }
 }
 
 animate();

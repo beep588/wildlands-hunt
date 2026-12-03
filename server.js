@@ -18,6 +18,7 @@ const io = new Server(server, {
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Cache-Control', 'no-cache');
   res.removeHeader('X-Frame-Options');
   next();
 });
