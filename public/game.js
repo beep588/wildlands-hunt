@@ -474,13 +474,81 @@ class SoundEngine {
     this.playNoiseBurst({ buf: 'pink', startOffset: 0.07, duration: 0.18, filterType: 'bandpass', freqStart: 880, freqEnd: 320, q: 2.2, gainPeak: 0.18, attack: 0.004 });
     this.playNoiseBurst({ buf: 'pink', startOffset: 0.15, duration: 0.13, filterType: 'bandpass', freqStart: 640, freqEnd: 280, q: 2.6, gainPeak: 0.14, attack: 0.004 });
   }
+
+  playClawSlash() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Visceral claw rip + heavy flesh impact crunch
+    this.playNoiseBurst({ buf: 'pink', duration: 0.14, filterType: 'bandpass', freqStart: 2200, freqEnd: 480, q: 1.4, gainPeak: 0.42, attack: 0.003 });
+    this.playNoiseBurst({ buf: 'brown', startOffset: 0.02, duration: 0.18, filterType: 'lowpass', freqStart: 260, freqEnd: 60, q: 1.2, gainPeak: 0.55, attack: 0.004 });
+  }
+
+  playHeartbeat() {
+    if (!this.ctx || !this.brownBuf) return;
+    // Muffled low-HP lub-dub heartbeat
+    this.playNoiseBurst({ buf: 'brown', startOffset: 0.0, duration: 0.14, filterType: 'lowpass', freqStart: 95, freqEnd: 42, q: 2.2, gainPeak: 0.38, attack: 0.015 });
+    this.playNoiseBurst({ buf: 'brown', startOffset: 0.22, duration: 0.12, filterType: 'lowpass', freqStart: 85, freqEnd: 38, q: 2.2, gainPeak: 0.28, attack: 0.015 });
+  }
 }
 
 const sound = new SoundEngine();
 
 // ============================================================================
-// Procedural Textures
+// Realistic Procedural Surface Textures (Grass, Bark, Wood, Stone, Fur, Needles)
 // ============================================================================
+function createSurfaceTexture(kind) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rand = T.mulberry32(kind.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7));
+
+  if (kind === 'bark') {
+    ctx.fillStyle = '#47301e';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 420; i++) {
+      const x = rand() * size, y = rand() * size;
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(36,22,12,0.45)' : 'rgba(98,70,46,0.3)';
+      ctx.fillRect(x, y, 2 + rand() * 5, 18 + rand() * 55);
+    }
+  } else if (kind === 'rock') {
+    ctx.fillStyle = '#6c706e';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 650; i++) {
+      const x = rand() * size, y = rand() * size, r = 2 + rand() * 14;
+      const shades = ['rgba(85,90,86,0.35)', 'rgba(130,134,130,0.28)', 'rgba(65,84,54,0.22)', 'rgba(48,50,52,0.32)'];
+      ctx.fillStyle = shades[Math.floor(rand() * shades.length)];
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (kind === 'foliage') {
+    ctx.fillStyle = '#2d522f';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 1800; i++) {
+      const x = rand() * size, y = rand() * size, a = rand() * Math.PI * 2, len = 4 + rand() * 10;
+      ctx.strokeStyle = rand() < 0.5 ? 'rgba(28,58,32,0.55)' : 'rgba(72,115,62,0.45)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); ctx.stroke();
+    }
+  } else if (kind === 'fur') {
+    ctx.fillStyle = '#b8b0a4';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 2200; i++) {
+      const x = rand() * size, y = rand() * size;
+      ctx.strokeStyle = rand() < 0.5 ? 'rgba(65,55,45,0.24)' : 'rgba(240,234,225,0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rand() - 0.5) * 3, y + 4 + rand() * 7); ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const barkTex = createSurfaceTexture('bark');
+const rockTex = createSurfaceTexture('rock');
+const foliageTex = createSurfaceTexture('foliage');
+const furTex = createSurfaceTexture('fur');
 function createGrassTexture() {
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -936,45 +1004,60 @@ function buildStructureMesh(type, isGhost = false, buildId = null) {
 }
 
 // ============================================================================
-// 3D Character & 8 Wildlife Models
+// Realistic Smooth 3D Character & 8 Wildlife Models (Zero Blocky Boxes!)
 // ============================================================================
 function buildHunterAvatar(name, colorHex, showTag = true) {
   const root = new THREE.Group();
-  const vestMat = new THREE.MeshStandardMaterial({ color: colorHex || '#f59e0b', roughness: 0.8 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: colorHex || '#f59e0b', roughness: 0.78 });
   const shirtMat = new THREE.MeshStandardMaterial({ color: 0x2f3f33, roughness: 0.85 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x3b332b, roughness: 0.9 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x1f1916, roughness: 0.9 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.75 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x3b332b, roughness: 0.88 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x1f1916, roughness: 0.72 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.68 });
   const hatMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.85 });
 
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  const leftLeg = new THREE.Group(); leftLeg.position.set(-0.15, 0.85, 0);
-  const lThigh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.22), pantsMat); lThigh.position.y = -0.36; lThigh.castShadow = true; leftLeg.add(lThigh);
-  const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.16, 0.28), bootMat); lBoot.position.set(0, -0.76, 0.03); leftLeg.add(lBoot);
-  bodyGroup.add(leftLeg);
+  const makeLeg = (sx) => {
+    const leg = new THREE.Group(); leg.position.set(sx, 0.86, 0);
+    const limb = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.54, 6, 12), pantsMat);
+    limb.position.y = -0.35; limb.castShadow = true; leg.add(limb);
+    const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.12, 6, 10), bootMat);
+    boot.rotation.x = Math.PI / 2; boot.position.set(0, -0.76, 0.04); leg.add(boot);
+    bodyGroup.add(leg);
+    return leg;
+  };
+  const leftLeg = makeLeg(-0.15);
+  const rightLeg = makeLeg(0.15);
 
-  const rightLeg = new THREE.Group(); rightLeg.position.set(0.15, 0.85, 0);
-  const rThigh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.22), pantsMat); rThigh.position.y = -0.36; rThigh.castShadow = true; rightLeg.add(rThigh);
-  const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.16, 0.28), bootMat); rBoot.position.set(0, -0.76, 0.03); rightLeg.add(rBoot);
-  bodyGroup.add(rightLeg);
-
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.66, 0.3), vestMat); torso.position.y = 1.18; torso.castShadow = true; bodyGroup.add(torso);
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.16), hatMat); pack.position.set(0, 1.2, -0.22); pack.castShadow = true; bodyGroup.add(pack);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.36, 8, 14), vestMat);
+  torso.scale.set(1.12, 1.0, 0.74); torso.position.y = 1.18; torso.castShadow = true; bodyGroup.add(torso);
+  const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.22, 6, 12), hatMat);
+  pack.scale.set(1.15, 1.0, 0.62); pack.position.set(0, 1.2, -0.22); pack.castShadow = true; bodyGroup.add(pack);
 
   const headGroup = new THREE.Group(); headGroup.position.set(0, 1.56, 0);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), skinMat); head.position.y = 0.14; head.castShadow = true; headGroup.add(head);
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.04, 10), hatMat); brim.position.y = 0.29; headGroup.add(brim);
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.16, 10), hatMat); crown.position.y = 0.38; headGroup.add(crown);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.14, 10), skinMat);
+  neck.position.y = 0.02; headGroup.add(neck);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), skinMat);
+  head.scale.set(0.92, 1.08, 0.98); head.position.y = 0.17; head.castShadow = true; headGroup.add(head);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 0.025, 18), hatMat);
+  brim.position.y = 0.29; headGroup.add(brim);
+  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), hatMat);
+  crown.position.y = 0.29; headGroup.add(crown);
   bodyGroup.add(headGroup);
 
-  const leftArm = new THREE.Group(); leftArm.position.set(-0.34, 1.44, 0);
-  const lSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 0.16), shirtMat); lSleeve.position.y = -0.24; lSleeve.castShadow = true; leftArm.add(lSleeve);
+  const leftArm = new THREE.Group(); leftArm.position.set(-0.33, 1.44, 0);
+  const lSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.42, 6, 10), shirtMat);
+  lSleeve.position.y = -0.24; lSleeve.castShadow = true; leftArm.add(lSleeve);
+  const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), skinMat);
+  lHand.position.y = -0.5; leftArm.add(lHand);
   bodyGroup.add(leftArm);
 
-  const rightArm = new THREE.Group(); rightArm.position.set(0.34, 1.44, 0);
-  const rSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 0.16), shirtMat); rSleeve.position.y = -0.24; rSleeve.castShadow = true; rightArm.add(rSleeve);
+  const rightArm = new THREE.Group(); rightArm.position.set(0.33, 1.44, 0);
+  const rSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.42, 6, 10), shirtMat);
+  rSleeve.position.y = -0.24; rSleeve.castShadow = true; rightArm.add(rSleeve);
+  const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), skinMat);
+  rHand.position.y = -0.5; rightArm.add(rHand);
   const heldRifle = buildHuntingRifleMesh(); heldRifle.rotation.y = Math.PI; heldRifle.position.set(-0.08, -0.35, 0.24); heldRifle.scale.setScalar(1.05);
   rightArm.add(heldRifle);
   bodyGroup.add(rightArm);
@@ -995,67 +1078,71 @@ function buildDeerMesh(animalData) {
   const isMoose = animalData.species === 'moose';
   const coats = isMoose ? [0x3b2a1e, 0x2e2118, 0x453224] : [0x8b5a34, 0x7c4f2d, 0x9b683e];
   const coatMat = isGolden
-    ? new THREE.MeshStandardMaterial({ color: 0xf5d061, roughness: 0.45, metalness: 0.28, emissive: 0x6b4700, emissiveIntensity: 0.32, flatShading: true })
-    : new THREE.MeshStandardMaterial({ color: coats[(animalData.variant || 0) % coats.length], roughness: 0.88, flatShading: true });
-  const bellyMat = new THREE.MeshStandardMaterial({ color: isGolden ? 0xfff8dc : (isMoose ? 0x4f3b2b : 0xe6d6bc), roughness: 0.9, flatShading: true });
-  const hoofMat = new THREE.MeshStandardMaterial({ color: 0x1e1b18, roughness: 0.8 });
+    ? new THREE.MeshStandardMaterial({ map: furTex, color: 0xf5d061, roughness: 0.45, metalness: 0.28, emissive: 0x6b4700, emissiveIntensity: 0.32 })
+    : new THREE.MeshStandardMaterial({ map: furTex, color: coats[(animalData.variant || 0) % coats.length], roughness: 0.86 });
+  const bellyMat = new THREE.MeshStandardMaterial({ map: furTex, color: isGolden ? 0xfff8dc : (isMoose ? 0x4f3b2b : 0xe6d6bc), roughness: 0.9 });
+  const hoofMat = new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 0.55 });
   const antlerMat = isGolden
     ? new THREE.MeshStandardMaterial({ color: 0xffe566, roughness: 0.25, metalness: 0.75, emissive: 0xb45309, emissiveIntensity: 0.5 })
-    : new THREE.MeshStandardMaterial({ color: 0xd9cbb0, roughness: 0.75 });
+    : new THREE.MeshStandardMaterial({ color: 0xd9cbb0, roughness: 0.65 });
 
   const tagPart = (mesh, part) => { mesh.userData.animalId = animalData.id; mesh.userData.part = part; mesh.castShadow = true; mesh.receiveShadow = true; return mesh; };
 
-  const torso = tagPart(new THREE.Mesh(new THREE.BoxGeometry(isMoose ? 0.84 : 0.56, isMoose ? 0.82 : 0.56, isMoose ? 1.72 : 1.32), coatMat), 'body');
-  torso.position.set(0, isMoose ? 1.55 : 1.15, 0); bodyRoot.add(torso);
+  // Smooth organic barrel torso + chest + haunches
+  const rT = isMoose ? 0.44 : 0.3;
+  const torso = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(rT, isMoose ? 0.96 : 0.78, 8, 16), coatMat), 'body');
+  torso.rotation.x = Math.PI / 2; torso.scale.set(0.92, 1.0, 1.02);
+  torso.position.set(0, isMoose ? 1.56 : 1.15, 0); bodyRoot.add(torso);
   if (isMoose) {
-    const hump = tagPart(new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), coatMat), 'body');
-    hump.position.set(0, 1.98, 0.45); bodyRoot.add(hump);
+    const hump = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), coatMat), 'body');
+    hump.scale.set(0.88, 0.85, 1.15); hump.position.set(0, 1.9, 0.44); bodyRoot.add(hump);
   }
-  const belly = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 1.12), bellyMat), 'body');
-  belly.position.set(0, isMoose ? 1.12 : 0.87, 0); bodyRoot.add(belly);
+  const belly = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(rT * 0.72, isMoose ? 0.72 : 0.62, 6, 12), bellyMat), 'body');
+  belly.rotation.x = Math.PI / 2; belly.position.set(0, isMoose ? 1.24 : 0.94, 0); bodyRoot.add(belly);
 
-  const tailPivot = new THREE.Group(); tailPivot.position.set(0, isMoose ? 1.6 : 1.24, isMoose ? -0.86 : -0.66);
-  const tail = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 0.1), bellyMat), 'body');
+  // Tapered organic white tail
+  const tailPivot = new THREE.Group(); tailPivot.position.set(0, isMoose ? 1.62 : 1.24, isMoose ? -0.84 : -0.64);
+  const tail = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.18, 6, 8), bellyMat), 'body');
   tail.position.set(0, -0.1, -0.05); tailPivot.add(tail); bodyRoot.add(tailPivot);
 
-  const neckGroup = new THREE.Group(); neckGroup.position.set(0, isMoose ? 1.72 : 1.35, isMoose ? 0.72 : 0.55);
-  const neck = tagPart(new THREE.Mesh(new THREE.BoxGeometry(isMoose ? 0.38 : 0.24, 0.58, isMoose ? 0.4 : 0.28), coatMat), 'body');
-  neck.position.set(0, 0.22, 0.14); neck.rotation.x = 0.35; neckGroup.add(neck);
+  // Curved tapered neck & sculpted oval head/muzzle
+  const neckGroup = new THREE.Group(); neckGroup.position.set(0, isMoose ? 1.72 : 1.32, isMoose ? 0.68 : 0.52);
+  const neck = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(isMoose ? 0.16 : 0.11, isMoose ? 0.24 : 0.16, 0.62, 12), coatMat), 'body');
+  neck.position.set(0, 0.24, 0.14); neck.rotation.x = 0.42; neckGroup.add(neck);
 
-  const head = tagPart(new THREE.Mesh(new THREE.BoxGeometry(isMoose ? 0.38 : 0.26, isMoose ? 0.36 : 0.26, isMoose ? 0.52 : 0.36), coatMat), 'head');
-  head.position.set(0, 0.52, 0.3); neckGroup.add(head);
-  const snout = tagPart(new THREE.Mesh(new THREE.BoxGeometry(isMoose ? 0.28 : 0.16, isMoose ? 0.24 : 0.15, isMoose ? 0.34 : 0.22), coatMat), 'head');
-  snout.position.set(0, 0.46, isMoose ? 0.65 : 0.52); neckGroup.add(snout);
-  const nose = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.06), hoofMat), 'head');
-  nose.position.set(0, 0.48, isMoose ? 0.83 : 0.63); neckGroup.add(nose);
+  const head = tagPart(new THREE.Mesh(new THREE.SphereGeometry(isMoose ? 0.22 : 0.155, 12, 10), coatMat), 'head');
+  head.scale.set(0.88, 0.92, 1.28); head.position.set(0, 0.54, 0.3); neckGroup.add(head);
+  const snout = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(isMoose ? 0.12 : 0.075, isMoose ? 0.22 : 0.16, 6, 10), coatMat), 'head');
+  snout.rotation.x = Math.PI / 2 + 0.18; snout.position.set(0, 0.47, isMoose ? 0.58 : 0.48); neckGroup.add(snout);
+  const nose = tagPart(new THREE.Mesh(new THREE.SphereGeometry(isMoose ? 0.08 : 0.052, 8, 8), hoofMat), 'head');
+  nose.position.set(0, 0.45, isMoose ? 0.74 : 0.6); neckGroup.add(nose);
 
   [-1, 1].forEach(side => {
-    const ear = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.08), coatMat), 'head');
-    ear.position.set(side * (isMoose ? 0.24 : 0.16), 0.7, 0.2); ear.rotation.z = -side * 0.45; neckGroup.add(ear);
+    const ear = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.14, 5, 8), coatMat), 'head');
+    ear.scale.set(0.6, 1.0, 1.0);
+    ear.position.set(side * (isMoose ? 0.22 : 0.14), 0.7, 0.22); ear.rotation.z = -side * 0.52; neckGroup.add(ear);
   });
 
   if (isMoose) {
-    // Broad palmate moose antlers!
     [-1, 1].forEach(side => {
-      const paddle = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 0.52), antlerMat), 'head');
-      paddle.position.set(side * 0.58, 0.92, 0.25);
-      paddle.rotation.z = side * 0.35;
-      paddle.rotation.y = -side * 0.25;
+      const paddle = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 8), antlerMat), 'head');
+      paddle.scale.set(1.25, 0.22, 0.85);
+      paddle.position.set(side * 0.58, 0.9, 0.25); paddle.rotation.z = side * 0.35; paddle.rotation.y = -side * 0.22;
       neckGroup.add(paddle);
       for (let t = -1; t <= 1; t++) {
-        const pt = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.26, 4), antlerMat), 'head');
-        pt.position.set(side * (0.72 + Math.abs(t) * 0.1), 1.08, 0.25 + t * 0.18);
+        const pt = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.28, 8), antlerMat), 'head');
+        pt.position.set(side * (0.72 + Math.abs(t) * 0.1), 1.06, 0.25 + t * 0.18);
         neckGroup.add(pt);
       }
     });
   } else if (animalData.isBuck || isGolden) {
     const as = isGolden ? 1.38 : 1.0;
     [-1, 1].forEach(side => {
-      const mainBeam = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.022 * as, 0.032 * as, 0.56 * as, 6), antlerMat), 'head');
+      const mainBeam = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.018 * as, 0.03 * as, 0.58 * as, 8), antlerMat), 'head');
       mainBeam.position.set(side * 0.15, 0.86, 0.24); mainBeam.rotation.z = -side * 0.48; mainBeam.rotation.x = -0.2; neckGroup.add(mainBeam);
-      const tine1 = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.28 * as, 5), antlerMat), 'head');
+      const tine1 = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.018 * as, 0.3 * as, 7), antlerMat), 'head');
       tine1.position.set(side * 0.27, 0.99, 0.31); tine1.rotation.z = -side * 0.12; tine1.rotation.x = 0.45; neckGroup.add(tine1);
-      const tine2 = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.018, 0.26 * as, 5), antlerMat), 'head');
+      const tine2 = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.016 * as, 0.28 * as, 7), antlerMat), 'head');
       tine2.position.set(side * 0.35, 1.12, 0.18); tine2.rotation.z = -side * 0.25; neckGroup.add(tine2);
     });
   }
@@ -1063,23 +1150,21 @@ function buildDeerMesh(animalData) {
 
   if (isGolden) {
     const aura = new THREE.PointLight(0xfde047, 2.2, 16);
-    aura.position.set(0, 1.8, 0.2);
-    bodyRoot.add(aura);
+    aura.position.set(0, 1.8, 0.2); bodyRoot.add(aura);
   }
 
   const legs = [];
   const legLen = isMoose ? 1.24 : 0.86;
   const legY = isMoose ? 1.28 : 0.92;
-  const lxOff = isMoose ? 0.28 : 0.19;
-  const lzOff = isMoose ? 0.62 : 0.46;
+  const lxOff = isMoose ? 0.26 : 0.18;
+  const lzOff = isMoose ? 0.58 : 0.44;
   [[-lxOff, legY, lzOff], [lxOff, legY, lzOff], [-lxOff, legY, -lzOff], [lxOff, legY, -lzOff]].forEach(([lx, ly, lz]) => {
     const legPivot = new THREE.Group(); legPivot.position.set(lx, ly, lz);
-    const legMesh = tagPart(new THREE.Mesh(new THREE.BoxGeometry(isMoose ? 0.18 : 0.13, legLen, isMoose ? 0.18 : 0.14), coatMat), 'body');
+    const legMesh = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(isMoose ? 0.085 : 0.06, isMoose ? 0.055 : 0.04, legLen, 10), coatMat), 'body');
     legMesh.position.y = -legLen / 2; legPivot.add(legMesh);
-    const hoof = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.18), hoofMat), 'body');
+    const hoof = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.11, 10), hoofMat), 'body');
     hoof.position.y = -legLen; legPivot.add(hoof);
-    bodyRoot.add(legPivot);
-    legs.push(legPivot);
+    bodyRoot.add(legPivot); legs.push(legPivot);
   });
 
   root.scale.setScalar(animalData.scale || 1);
@@ -1092,28 +1177,38 @@ function buildBearMesh(animalData) {
   const bodyRoot = new THREE.Group();
   root.add(bodyRoot);
   const furs = [0x4a3121, 0x3b2618, 0x262220];
-  const furMat = new THREE.MeshStandardMaterial({ color: furs[(animalData.variant || 0) % furs.length], roughness: 0.94, flatShading: true });
-  const snoutMat = new THREE.MeshStandardMaterial({ color: 0x70533e, roughness: 0.88, flatShading: true });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.7 });
+  const furMat = new THREE.MeshStandardMaterial({ map: furTex, color: furs[(animalData.variant || 0) % furs.length], roughness: 0.92 });
+  const snoutMat = new THREE.MeshStandardMaterial({ map: furTex, color: 0x70533e, roughness: 0.85 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.5 });
   const tagPart = (mesh, part) => { mesh.userData.animalId = animalData.id; mesh.userData.part = part; mesh.castShadow = true; mesh.receiveShadow = true; return mesh; };
 
-  const torso = tagPart(new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.95, 1.82), furMat), 'body'); torso.position.set(0, 1.18, 0); bodyRoot.add(torso);
-  const hump = tagPart(new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), furMat), 'body'); hump.scale.set(0.95, 0.7, 1.0); hump.position.set(0, 1.62, 0.42); bodyRoot.add(hump);
-  const tail = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), furMat), 'body'); tail.position.set(0, 1.18, -0.94); bodyRoot.add(tail);
+  const torso = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.54, 0.94, 8, 16), furMat), 'body');
+  torso.rotation.x = Math.PI / 2; torso.scale.set(0.98, 1.0, 0.92); torso.position.set(0, 1.15, 0); bodyRoot.add(torso);
+  const hump = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), furMat), 'body');
+  hump.scale.set(0.95, 0.72, 1.08); hump.position.set(0, 1.56, 0.42); bodyRoot.add(hump);
+  const tail = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), furMat), 'body');
+  tail.position.set(0, 1.18, -0.96); bodyRoot.add(tail);
 
-  const headGroup = new THREE.Group(); headGroup.position.set(0, 1.38, 0.98);
-  headGroup.add(tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.6), furMat), 'head'));
-  const snout = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.34), snoutMat), 'head'); snout.position.set(0, -0.08, 0.38); headGroup.add(snout);
-  const nose = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.11, 0.08), darkMat), 'head'); nose.position.set(0, -0.02, 0.56); headGroup.add(nose);
+  const headGroup = new THREE.Group(); headGroup.position.set(0, 1.36, 0.96);
+  const skull = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 12), furMat), 'head');
+  skull.scale.set(1.0, 0.94, 1.08); headGroup.add(skull);
+  const snout = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.18, 6, 10), snoutMat), 'head');
+  snout.rotation.x = Math.PI / 2; snout.position.set(0, -0.07, 0.34); headGroup.add(snout);
+  const nose = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), darkMat), 'head');
+  nose.position.set(0, -0.03, 0.5); headGroup.add(nose);
   [-1, 1].forEach(side => {
-    const ear = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), furMat), 'head'); ear.position.set(side * 0.26, 0.3, -0.08); headGroup.add(ear);
+    const ear = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), furMat), 'head');
+    ear.position.set(side * 0.25, 0.27, -0.06); headGroup.add(ear);
   });
   bodyRoot.add(headGroup);
 
   const legs = [];
-  [[-0.36, 0.84, 0.62], [0.36, 0.84, 0.62], [-0.36, 0.84, -0.62], [0.36, 0.84, -0.62]].forEach(([lx, ly, lz]) => {
+  [[-0.36, 0.84, 0.58], [0.36, 0.84, 0.58], [-0.36, 0.84, -0.58], [0.36, 0.84, -0.58]].forEach(([lx, ly, lz]) => {
     const pivot = new THREE.Group(); pivot.position.set(lx, ly, lz);
-    const leg = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.84, 0.32), furMat), 'body'); leg.position.y = -0.42; pivot.add(leg);
+    const leg = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.58, 6, 10), furMat), 'body');
+    leg.position.y = -0.4; pivot.add(leg);
+    const paw = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), darkMat), 'body');
+    paw.scale.set(1.0, 0.55, 1.25); paw.position.set(0, -0.78, 0.04); pivot.add(paw);
     bodyRoot.add(pivot); legs.push(pivot);
   });
 
@@ -1123,7 +1218,6 @@ function buildBearMesh(animalData) {
 }
 
 function buildCanineMesh(animalData) {
-  // Builds either a Timber Wolf or a Red Fox!
   const isFox = animalData.species === 'fox';
   const root = new THREE.Group();
   const bodyRoot = new THREE.Group();
@@ -1131,45 +1225,45 @@ function buildCanineMesh(animalData) {
 
   const wolfFurs = [0x646b73, 0x4b5159, 0x878e96];
   const coatColor = isFox ? 0xd9611e : wolfFurs[(animalData.variant || 0) % wolfFurs.length];
-  const furMat = new THREE.MeshStandardMaterial({ color: coatColor, roughness: 0.88, flatShading: true });
-  const lightMat = new THREE.MeshStandardMaterial({ color: isFox ? 0xf8fafc : 0xcbd5e1, roughness: 0.9, flatShading: true });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.8 });
+  const furMat = new THREE.MeshStandardMaterial({ map: furTex, color: coatColor, roughness: 0.86 });
+  const lightMat = new THREE.MeshStandardMaterial({ map: furTex, color: isFox ? 0xf8fafc : 0xcbd5e1, roughness: 0.88 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.6 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: isFox ? 0x111111 : 0xfacc15 });
   const tagPart = (mesh, part) => { mesh.userData.animalId = animalData.id; mesh.userData.part = part; mesh.castShadow = true; mesh.receiveShadow = true; return mesh; };
 
-  const s = isFox ? 0.68 : 1.0;
-  const torso = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.46 * s, 0.44 * s, 1.15 * s), furMat), 'body');
-  torso.position.set(0, 0.74 * s, 0); bodyRoot.add(torso);
-  const chest = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.38 * s, 0.25 * s, 0.42 * s), lightMat), 'body');
-  chest.position.set(0, 0.66 * s, 0.42 * s); bodyRoot.add(chest);
+  const s = isFox ? 0.7 : 1.0;
+  const torso = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.24 * s, 0.68 * s, 8, 14), furMat), 'body');
+  torso.rotation.x = Math.PI / 2; torso.position.set(0, 0.74 * s, 0); bodyRoot.add(torso);
+  const chest = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.21 * s, 10, 8), lightMat), 'body');
+  chest.position.set(0, 0.68 * s, 0.36 * s); bodyRoot.add(chest);
 
-  // Bushy tail
-  const tailPivot = new THREE.Group(); tailPivot.position.set(0, 0.78 * s, -0.58 * s);
-  const tail = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.18 * s, 0.18 * s, 0.65 * s), furMat), 'body');
-  tail.position.set(0, -0.05 * s, -0.28 * s); tail.rotation.x = -0.35; tailPivot.add(tail);
-  const tailTip = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.16 * s, 0.16 * s, 0.22 * s), lightMat), 'body');
-  tailTip.position.set(0, -0.16 * s, -0.56 * s); tailPivot.add(tailTip);
+  const tailPivot = new THREE.Group(); tailPivot.position.set(0, 0.78 * s, -0.52 * s);
+  const tail = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.095 * s, 0.45 * s, 6, 10), furMat), 'body');
+  tail.rotation.x = Math.PI / 2 - 0.42; tail.position.set(0, -0.06 * s, -0.26 * s); tailPivot.add(tail);
+  const tailTip = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.09 * s, 8, 8), lightMat), 'body');
+  tailTip.position.set(0, -0.18 * s, -0.52 * s); tailPivot.add(tailTip);
   bodyRoot.add(tailPivot);
 
-  const headGroup = new THREE.Group(); headGroup.position.set(0, 0.96 * s, 0.56 * s);
-  headGroup.add(tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.32 * s, 0.3 * s, 0.34 * s), furMat), 'head'));
-  const snout = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.16 * s, 0.14 * s, 0.28 * s), isFox ? lightMat : furMat), 'head');
-  snout.position.set(0, -0.05 * s, 0.26 * s); headGroup.add(snout);
-  const nose = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.08 * s, 0.06 * s, 0.05 * s), darkMat), 'head');
-  nose.position.set(0, -0.02 * s, 0.41 * s); headGroup.add(nose);
+  const headGroup = new THREE.Group(); headGroup.position.set(0, 0.95 * s, 0.52 * s);
+  const skull = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.18 * s, 12, 10), furMat), 'head');
+  skull.scale.set(0.95, 0.92, 1.15); headGroup.add(skull);
+  const snout = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.1 * s, 0.3 * s, 10), isFox ? lightMat : furMat), 'head');
+  snout.rotation.x = Math.PI / 2; snout.position.set(0, -0.04 * s, 0.24 * s); headGroup.add(snout);
+  const nose = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.04 * s, 8, 8), darkMat), 'head');
+  nose.position.set(0, -0.03 * s, 0.39 * s); headGroup.add(nose);
   [-1, 1].forEach(side => {
-    const ear = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.07 * s, 0.22 * s, 4), isFox ? darkMat : furMat), 'head');
-    ear.position.set(side * 0.12 * s, 0.23 * s, -0.03 * s); headGroup.add(ear);
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.04 * s, 0.04 * s, 0.03 * s), eyeMat);
-    eye.position.set(side * 0.1 * s, 0.05 * s, 0.17 * s); headGroup.add(eye);
+    const ear = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.065 * s, 0.22 * s, 8), isFox ? darkMat : furMat), 'head');
+    ear.position.set(side * 0.11 * s, 0.21 * s, -0.02 * s); headGroup.add(ear);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024 * s, 6, 6), eyeMat);
+    eye.position.set(side * 0.09 * s, 0.04 * s, 0.15 * s); headGroup.add(eye);
   });
   bodyRoot.add(headGroup);
 
   const legs = [];
-  [[-0.15 * s, 0.58 * s, 0.4 * s], [0.15 * s, 0.58 * s, 0.4 * s], [-0.15 * s, 0.58 * s, -0.4 * s], [0.15 * s, 0.58 * s, -0.4 * s]].forEach(([lx, ly, lz]) => {
+  [[-0.14 * s, 0.58 * s, 0.36 * s], [0.14 * s, 0.58 * s, 0.36 * s], [-0.14 * s, 0.58 * s, -0.36 * s], [0.14 * s, 0.58 * s, -0.36 * s]].forEach(([lx, ly, lz]) => {
     const pivot = new THREE.Group(); pivot.position.set(lx, ly, lz);
-    const leg = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.11 * s, 0.58 * s, 0.12 * s), isFox ? darkMat : furMat), 'body');
-    leg.position.y = -0.29 * s; pivot.add(leg);
+    const leg = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.052 * s, 0.46 * s, 5, 8), isFox ? darkMat : furMat), 'body');
+    leg.position.y = -0.28 * s; pivot.add(leg);
     bodyRoot.add(pivot); legs.push(pivot);
   });
 
@@ -1182,34 +1276,31 @@ function buildBoarMesh(animalData) {
   const root = new THREE.Group();
   const bodyRoot = new THREE.Group();
   root.add(bodyRoot);
-  const furMat = new THREE.MeshStandardMaterial({ color: 0x3d2e24, roughness: 0.94, flatShading: true });
+  const furMat = new THREE.MeshStandardMaterial({ map: furTex, color: 0x3d2e24, roughness: 0.92 });
   const maneMat = new THREE.MeshStandardMaterial({ color: 0x221a15, roughness: 0.95 });
-  const tuskMat = new THREE.MeshStandardMaterial({ color: 0xf1e8d2, roughness: 0.5 });
+  const tuskMat = new THREE.MeshStandardMaterial({ color: 0xf1e8d2, roughness: 0.4 });
   const tagPart = (mesh, part) => { mesh.userData.animalId = animalData.id; mesh.userData.part = part; mesh.castShadow = true; mesh.receiveShadow = true; return mesh; };
 
-  const torso = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.56, 1.15), furMat), 'body');
-  torso.position.set(0, 0.62, 0); bodyRoot.add(torso);
-  const crest = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.92), maneMat), 'body');
-  crest.position.set(0, 0.93, 0.08); bodyRoot.add(crest);
+  const torso = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.56, 8, 14), furMat), 'body');
+  torso.rotation.x = Math.PI / 2; torso.position.set(0, 0.62, 0); bodyRoot.add(torso);
+  const crest = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.66, 5, 8), maneMat), 'body');
+  crest.rotation.x = Math.PI / 2; crest.position.set(0, 0.94, 0.08); bodyRoot.add(crest);
 
-  const headGroup = new THREE.Group(); headGroup.position.set(0, 0.68, 0.62);
-  headGroup.add(tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.4, 0.42), furMat), 'head'));
-  const snout = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.24, 6), maneMat), 'head');
-  snout.rotation.x = Math.PI / 2; snout.position.set(0, -0.06, 0.28); headGroup.add(snout);
-  // Curved ivory tusks!
+  const headGroup = new THREE.Group(); headGroup.position.set(0, 0.68, 0.58);
+  headGroup.add(tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), furMat), 'head'));
+  const snout = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.24, 12), maneMat), 'head');
+  snout.rotation.x = Math.PI / 2; snout.position.set(0, -0.05, 0.24); headGroup.add(snout);
   [-1, 1].forEach(side => {
-    const tusk = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.2, 5), tuskMat), 'head');
-    tusk.position.set(side * 0.14, -0.06, 0.27);
-    tusk.rotation.z = -side * 0.55; tusk.rotation.x = 0.45;
-    headGroup.add(tusk);
+    const tusk = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.22, 8), tuskMat), 'head');
+    tusk.position.set(side * 0.14, -0.04, 0.25); tusk.rotation.z = -side * 0.58; tusk.rotation.x = 0.45; headGroup.add(tusk);
   });
   bodyRoot.add(headGroup);
 
   const legs = [];
-  [[-0.22, 0.42, 0.36], [0.22, 0.42, 0.36], [-0.22, 0.42, -0.36], [0.22, 0.42, -0.36]].forEach(([lx, ly, lz]) => {
+  [[-0.2, 0.42, 0.34], [0.2, 0.42, 0.34], [-0.2, 0.42, -0.34], [0.2, 0.42, -0.34]].forEach(([lx, ly, lz]) => {
     const pivot = new THREE.Group(); pivot.position.set(lx, ly, lz);
-    const leg = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.42, 0.15), maneMat), 'body');
-    leg.position.y = -0.21; pivot.add(leg);
+    const leg = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.28, 5, 8), maneMat), 'body');
+    leg.position.y = -0.2; pivot.add(leg);
     bodyRoot.add(pivot); legs.push(pivot);
   });
 
@@ -1222,20 +1313,20 @@ function buildEagleMesh(animalData) {
   const root = new THREE.Group();
   const bodyRoot = new THREE.Group();
   root.add(bodyRoot);
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b2819, roughness: 0.85, flatShading: true });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85, flatShading: true });
-  const beakMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b2819, roughness: 0.8 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 });
   const tagPart = (mesh, part) => { mesh.userData.animalId = animalData.id; mesh.userData.part = part; return mesh; };
 
-  const torso = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.1, 6), bodyMat), 'body'); torso.rotation.x = Math.PI / 2; bodyRoot.add(torso);
-  const head = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.2, 6, 6), headMat), 'head'); head.position.set(0, 0.05, 0.56); bodyRoot.add(head);
-  const beak = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.24, 5), beakMat), 'head'); beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.02, 0.78); bodyRoot.add(beak);
-  const tail = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.45), headMat), 'body'); tail.position.set(0, 0.02, -0.68); bodyRoot.add(tail);
+  const torso = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.72, 6, 10), bodyMat), 'body'); torso.rotation.x = Math.PI / 2; bodyRoot.add(torso);
+  const head = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), headMat), 'head'); head.position.set(0, 0.05, 0.52); bodyRoot.add(head);
+  const beak = tagPart(new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 8), beakMat), 'head'); beak.rotation.x = Math.PI / 2 + 0.15; beak.position.set(0, 0.02, 0.74); bodyRoot.add(beak);
+  const tail = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.08, 0.45, 8), headMat), 'body'); tail.rotation.x = Math.PI / 2; tail.scale.set(1.2, 1.0, 0.18); tail.position.set(0, 0.02, -0.68); bodyRoot.add(tail);
 
-  const leftWing = new THREE.Group(); leftWing.position.set(-0.2, 0.05, 0.08);
-  const lwMesh = tagPart(new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.06, 0.52), bodyMat), 'body'); lwMesh.position.x = -0.78; leftWing.add(lwMesh); bodyRoot.add(leftWing);
-  const rightWing = new THREE.Group(); rightWing.position.set(0.2, 0.05, 0.08);
-  const rwMesh = tagPart(new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.06, 0.52), bodyMat), 'body'); rwMesh.position.x = 0.78; rightWing.add(rwMesh); bodyRoot.add(rightWing);
+  const leftWing = new THREE.Group(); leftWing.position.set(-0.18, 0.05, 0.08);
+  const lwMesh = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.82, 10, 8), bodyMat), 'body'); lwMesh.scale.set(1.05, 0.06, 0.34); lwMesh.position.x = -0.78; leftWing.add(lwMesh); bodyRoot.add(leftWing);
+  const rightWing = new THREE.Group(); rightWing.position.set(0.18, 0.05, 0.08);
+  const rwMesh = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.82, 10, 8), bodyMat), 'body'); rwMesh.scale.set(1.05, 0.06, 0.34); rwMesh.position.x = 0.78; rightWing.add(rwMesh); bodyRoot.add(rightWing);
 
   const hitPad = new THREE.Mesh(new THREE.SphereGeometry(1.35, 6, 6), new THREE.MeshBasicMaterial({ visible: false }));
   hitPad.userData.animalId = animalData.id; hitPad.userData.part = 'body'; bodyRoot.add(hitPad);
@@ -1250,23 +1341,21 @@ function buildRabbitMesh(animalData) {
   const bodyRoot = new THREE.Group();
   root.add(bodyRoot);
   const furs = [0x8c7258, 0xb89f82, 0x7e807d];
-  const furMat = new THREE.MeshStandardMaterial({ color: furs[(animalData.variant || 0) % furs.length], roughness: 0.92, flatShading: true });
+  const furMat = new THREE.MeshStandardMaterial({ map: furTex, color: furs[(animalData.variant || 0) % furs.length], roughness: 0.9 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.95 });
-  const earInnerMat = new THREE.MeshStandardMaterial({ color: 0xd69f9f, roughness: 0.9 });
   const tagPart = (mesh, part) => { mesh.userData.animalId = animalData.id; mesh.userData.part = part; mesh.castShadow = true; mesh.receiveShadow = true; return mesh; };
 
-  const body = tagPart(new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), furMat), 'body'); body.scale.set(0.95, 0.85, 1.32); body.position.set(0, 0.28, 0); bodyRoot.add(body);
-  const tail = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 7), tailMat), 'body'); tail.position.set(0, 0.27, -0.34); bodyRoot.add(tail);
+  const body = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), furMat), 'body'); body.scale.set(0.92, 0.84, 1.32); body.position.set(0, 0.26, 0); bodyRoot.add(body);
+  const tail = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), tailMat), 'body'); tail.position.set(0, 0.25, -0.34); bodyRoot.add(tail);
 
-  const headGroup = new THREE.Group(); headGroup.position.set(0, 0.42, 0.28);
-  headGroup.add(tagPart(new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), furMat), 'head'));
+  const headGroup = new THREE.Group(); headGroup.position.set(0, 0.4, 0.26);
+  headGroup.add(tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), furMat), 'head'));
   const ears = [];
   [-1, 1].forEach(side => {
-    const ear = tagPart(new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.32, 0.065), furMat), 'head');
+    const ear = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.24, 5, 8), furMat), 'head');
+    ear.scale.set(0.75, 1.0, 0.65);
     ear.position.set(side * 0.075, 0.24, -0.02); ear.rotation.z = -side * 0.14; ear.rotation.x = -0.15;
-    headGroup.add(ear);
-    const inner = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.02), earInnerMat); inner.position.set(0, 0, 0.03); ear.add(inner);
-    ears.push(ear);
+    headGroup.add(ear); ears.push(ear);
   });
   bodyRoot.add(headGroup);
 
@@ -1385,12 +1474,12 @@ const terrainMesh = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({ 
 terrainMesh.receiveShadow = true;
 scene.add(terrainMesh);
 
-// Pond Water Surface + Swimming Ambient Fish
-const waterGeo = new THREE.CircleGeometry(T.POND_RADIUS * 1.48, 48);
+// Pond Water Surface (Smooth reflective realistic water!) + Swimming Ambient Fish
+const waterGeo = new THREE.CircleGeometry(T.POND_RADIUS * 1.48, 64);
 waterGeo.rotateX(-Math.PI / 2);
 const waterMesh = new THREE.Mesh(
   waterGeo,
-  new THREE.MeshStandardMaterial({ color: 0x2a6f7f, roughness: 0.14, metalness: 0.38, transparent: true, opacity: 0.82, flatShading: true })
+  new THREE.MeshStandardMaterial({ color: 0x22687a, roughness: 0.08, metalness: 0.55, transparent: true, opacity: 0.84 })
 );
 waterMesh.position.set(T.POND_CENTER.x, T.WATER_LEVEL, T.POND_CENTER.z);
 waterMesh.receiveShadow = true;
@@ -1398,14 +1487,14 @@ scene.add(waterMesh);
 
 const pondFish = [];
 {
-  const fishGeo = new THREE.ConeGeometry(0.14, 0.72, 5);
+  const fishGeo = new THREE.CapsuleGeometry(0.08, 0.45, 5, 10);
   fishGeo.rotateX(Math.PI / 2);
   const rand = T.mulberry32(55112);
   for (let i = 0; i < 12; i++) {
     const isGold = i === 0;
     const fMesh = new THREE.Mesh(
       fishGeo,
-      new THREE.MeshStandardMaterial({ color: isGold ? 0xfacc15 : 0x1e3a4c, emissive: isGold ? 0x854d0e : 0x000000, roughness: 0.4 })
+      new THREE.MeshStandardMaterial({ color: isGold ? 0xfacc15 : 0x1e3a4c, emissive: isGold ? 0x854d0e : 0x000000, roughness: 0.35 })
     );
     const orbitR = 5 + rand() * 16;
     const ang = rand() * Math.PI * 2;
@@ -1418,8 +1507,8 @@ const pondFish = [];
 // Lily pads
 {
   const rand = T.mulberry32(77331);
-  const padGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.04, 8);
-  const padMat = new THREE.MeshStandardMaterial({ color: 0x3b7a3e, roughness: 0.7 });
+  const padGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.03, 16);
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x3b7a3e, roughness: 0.65 });
   for (let i = 0; i < 24; i++) {
     const a = rand() * Math.PI * 2;
     const r = 4 + rand() * (T.POND_RADIUS * 0.72);
@@ -1435,31 +1524,49 @@ const pondFish = [];
   }
 }
 
-// Instanced Pine Trees, Rocks, Bushes, Reeds & Grass
+// Realistic Smooth Pine Trees, River-Worn Granite Rocks, Bushes, Reeds & Grass
 const dummy = new THREE.Object3D();
 const instanceCol = new THREE.Color();
 {
   const trees = worldObjects.trees;
-  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 3.0, 6); trunkGeo.translate(0, 1.5, 0);
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4f3523, roughness: 0.95, flatShading: true }), trees.length);
+  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.42, 4.4, 12); trunkGeo.translate(0, 2.2, 0);
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ map: barkTex, color: 0x7c5b3e, roughness: 0.94 }), trees.length);
   trunkInst.castShadow = true; trunkInst.receiveShadow = true;
+
+  // Sculpted organic pine bough tiers (smooth high-segment displaced cones with pine needle texture!)
+  const makeOrganicBough = (r, h, yOff, seed) => {
+    const geo = new THREE.ConeGeometry(r, h, 14, 3);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+      const ang = Math.atan2(vz, vx);
+      const wave = 1 + Math.sin(ang * 5 + seed) * 0.14 + Math.cos(ang * 3 - seed) * 0.08;
+      pos.setX(i, vx * wave);
+      pos.setZ(i, vz * wave);
+      if (vy < 0) pos.setY(i, vy - Math.abs(Math.sin(ang * 4 + seed)) * 0.32);
+    }
+    geo.computeVertexNormals();
+    geo.translate(0, yOff, 0);
+    return geo;
+  };
+
   const tiers = [
-    { geo: new THREE.ConeGeometry(2.6, 4.4, 7), yOff: 4.3, baseColor: 0x264b2c },
-    { geo: new THREE.ConeGeometry(2.05, 4.0, 7), yOff: 6.8, baseColor: 0x2d5932 },
-    { geo: new THREE.ConeGeometry(1.35, 3.3, 7), yOff: 9.0, baseColor: 0x356939 }
+    { geo: makeOrganicBough(2.85, 4.1, 4.2, 1.1), baseColor: 0x26482b },
+    { geo: makeOrganicBough(2.35, 3.8, 6.2, 2.7), baseColor: 0x2c5431 },
+    { geo: makeOrganicBough(1.75, 3.4, 8.1, 4.3), baseColor: 0x336038 },
+    { geo: makeOrganicBough(1.08, 2.7, 9.8, 5.9), baseColor: 0x3a6c3e }
   ];
   const tierMeshes = tiers.map(t => {
-    t.geo.translate(0, t.yOff, 0);
-    const inst = new THREE.InstancedMesh(t.geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, flatShading: true }), trees.length);
+    const inst = new THREE.InstancedMesh(t.geo, new THREE.MeshStandardMaterial({ map: foliageTex, color: 0xffffff, roughness: 0.9 }), trees.length);
     inst.castShadow = true; inst.receiveShadow = true;
     return { inst, baseColor: new THREE.Color(t.baseColor) };
   });
   for (let i = 0; i < trees.length; i++) {
     const tr = trees[i];
-    dummy.position.set(tr.x, tr.y - 0.15, tr.z); dummy.rotation.set(0, tr.rotY, 0); dummy.scale.setScalar(tr.scale); dummy.updateMatrix();
+    dummy.position.set(tr.x, tr.y - 0.18, tr.z); dummy.rotation.set(0, tr.rotY, 0); dummy.scale.setScalar(tr.scale); dummy.updateMatrix();
     trunkInst.setMatrixAt(i, dummy.matrix);
     tierMeshes.forEach((tm, idx) => {
-      dummy.rotation.set(0, tr.rotY + idx * 0.55, 0); dummy.updateMatrix();
+      dummy.rotation.set(0, tr.rotY + idx * 0.65, 0); dummy.updateMatrix();
       tm.inst.setMatrixAt(i, dummy.matrix);
       instanceCol.copy(tm.baseColor).multiplyScalar(tr.tint);
       tm.inst.setColorAt(i, instanceCol);
@@ -1468,29 +1575,42 @@ const instanceCol = new THREE.Color();
   scene.add(trunkInst);
   tierMeshes.forEach(tm => { tm.inst.instanceColor.needsUpdate = true; scene.add(tm.inst); });
 
+  // Smooth natural river-worn boulders (subdivided & noise-sculpted, zero blocky facets!)
   const rocks = worldObjects.rocks;
-  const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
+  const rockGeo = new THREE.IcosahedronGeometry(1.0, 2);
   const rPos = rockGeo.attributes.position;
-  const rand = T.mulberry32(44118);
-  for (let i = 0; i < rPos.count; i++) { const j = 0.84 + rand() * 0.32; rPos.setXYZ(i, rPos.getX(i) * j, rPos.getY(i) * j, rPos.getZ(i) * j); }
+  for (let i = 0; i < rPos.count; i++) {
+    const vx = rPos.getX(i), vy = rPos.getY(i), vz = rPos.getZ(i);
+    const n = 1 + T.valueNoise2D(vx * 2.1 + 4.3, vz * 2.1 - vy * 1.7) * 0.22;
+    rPos.setXYZ(i, vx * n, vy * n, vz * n);
+  }
   rockGeo.computeVertexNormals();
-  const rockInst = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: 0x767a78, roughness: 0.92, flatShading: true }), rocks.length);
+  const rockInst = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ map: rockTex, color: 0x9ea3a0, roughness: 0.9 }), rocks.length);
   rockInst.castShadow = true; rockInst.receiveShadow = true;
   for (let i = 0; i < rocks.length; i++) {
     const rk = rocks[i];
     dummy.position.set(rk.x, rk.y + rk.scale * rk.scaleY * 0.35, rk.z); dummy.rotation.set(rk.rotX, rk.rotY, rk.rotZ); dummy.scale.set(rk.scale, rk.scale * rk.scaleY, rk.scale); dummy.updateMatrix();
     rockInst.setMatrixAt(i, dummy.matrix);
     const shade = 0.78 + (i % 7) * 0.05;
-    instanceCol.setRGB(shade * 0.92, shade * 0.94, shade * 0.9);
+    instanceCol.setRGB(shade * 0.94, shade * 0.96, shade * 0.92);
     rockInst.setColorAt(i, instanceCol);
   }
   rockInst.instanceColor.needsUpdate = true;
   scene.add(rockInst);
 
+  // Smooth rounded forest shrubs
   const bushes = worldObjects.bushes;
-  const bushInst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.85, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }), bushes.length);
+  const bushGeo = new THREE.IcosahedronGeometry(0.85, 2);
+  const bPos = bushGeo.attributes.position;
+  for (let i = 0; i < bPos.count; i++) {
+    const vx = bPos.getX(i), vy = bPos.getY(i), vz = bPos.getZ(i);
+    const n = 1 + T.valueNoise2D(vx * 3.1, vz * 3.1 + vy * 2.2) * 0.24;
+    bPos.setXYZ(i, vx * n, vy * n, vz * n);
+  }
+  bushGeo.computeVertexNormals();
+  const bushInst = new THREE.InstancedMesh(bushGeo, new THREE.MeshStandardMaterial({ map: foliageTex, color: 0xffffff, roughness: 0.92 }), bushes.length);
   bushInst.castShadow = true; bushInst.receiveShadow = true;
-  const baseBushCol = new THREE.Color(0x3a6432);
+  const baseBushCol = new THREE.Color(0x4b7740);
   for (let i = 0; i < bushes.length; i++) {
     const b = bushes[i];
     dummy.position.set(b.x, b.y + 0.35 * b.scale, b.z); dummy.rotation.set(0, b.rotY, 0); dummy.scale.set(b.scale * 1.2, b.scale * 0.78, b.scale * 1.15); dummy.updateMatrix();
@@ -1502,8 +1622,8 @@ const instanceCol = new THREE.Color();
   scene.add(bushInst);
 
   const reeds = worldObjects.reeds;
-  const reedGeo = new THREE.CylinderGeometry(0.03, 0.055, 1.85, 5); reedGeo.translate(0, 0.9, 0);
-  const reedInst = new THREE.InstancedMesh(reedGeo, new THREE.MeshStandardMaterial({ color: 0x5c7a38, roughness: 0.88 }), reeds.length * 3);
+  const reedGeo = new THREE.CylinderGeometry(0.025, 0.05, 1.85, 7); reedGeo.translate(0, 0.9, 0);
+  const reedInst = new THREE.InstancedMesh(reedGeo, new THREE.MeshStandardMaterial({ color: 0x5c7a38, roughness: 0.85 }), reeds.length * 3);
   let idx = 0;
   for (let i = 0; i < reeds.length; i++) {
     const rd = reeds[i];
@@ -1518,8 +1638,8 @@ const instanceCol = new THREE.Color();
 
   const randG = T.mulberry32(88421);
   const tuftCount = 1050;
-  const bladeGeo = new THREE.ConeGeometry(0.18, 0.75, 4); bladeGeo.translate(0, 0.35, 0);
-  const grassInst = new THREE.InstancedMesh(bladeGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }), tuftCount);
+  const bladeGeo = new THREE.ConeGeometry(0.14, 0.78, 6); bladeGeo.translate(0, 0.35, 0);
+  const grassInst = new THREE.InstancedMesh(bladeGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), tuftCount);
   const baseG = new THREE.Color(0x63893f);
   let placed = 0;
   for (let tries = 0; tries < 4000 && placed < tuftCount; tries++) {
@@ -1707,19 +1827,19 @@ const TOWER_DECK_H = 4.6;
   }
 }
 
-// Clouds
+// Smooth Organic Clouds
 const clouds = [];
 {
   const rand = T.mulberry32(314159);
-  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
-  const puffGeo = new THREE.DodecahedronGeometry(1, 0);
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 1.0 });
+  const puffGeo = new THREE.SphereGeometry(1, 12, 10);
   for (let i = 0; i < 24; i++) {
     const cg = new THREE.Group();
     const puffs = 3 + Math.floor(rand() * 3);
     for (let j = 0; j < puffs; j++) {
       const m = new THREE.Mesh(puffGeo, cloudMat);
       m.position.set((j - puffs / 2) * 5.2, (rand() - 0.5) * 1.8, (rand() - 0.5) * 3.8);
-      m.scale.set(4.5 + rand() * 3.5, 2.2 + rand() * 1.4, 3.5 + rand() * 2.5);
+      m.scale.set(4.5 + rand() * 3.5, 2.0 + rand() * 1.3, 3.5 + rand() * 2.5);
       cg.add(m);
     }
     cg.position.set((rand() - 0.5) * 440, 66 + rand() * 28, (rand() - 0.5) * 440);
@@ -1855,8 +1975,20 @@ const tmpDir = new THREE.Vector3();
 // DOM Elements
 // ============================================================================
 const menuOverlay = document.getElementById('menu-overlay');
-const joinFields = document.getElementById('join-fields');
+const authSection = document.getElementById('auth-section');
+const tabSignup = document.getElementById('tab-signup');
+const tabLogin = document.getElementById('tab-login');
+const authForm = document.getElementById('auth-form');
+const signupNameGroup = document.getElementById('signup-name-group');
 const nameInput = document.getElementById('player-name-input');
+const authEmailInput = document.getElementById('auth-email-input');
+const authPassInput = document.getElementById('auth-pass-input');
+const authErrorEl = document.getElementById('auth-error');
+const authSubmitBtn = document.getElementById('auth-submit-btn');
+const signedInBar = document.getElementById('signed-in-bar');
+const signedInNameEl = document.getElementById('signed-in-name');
+const signedInEmailEl = document.getElementById('signed-in-email');
+const signoutBtn = document.getElementById('signout-btn');
 const playBtn = document.getElementById('play-btn');
 const connStatus = document.getElementById('connection-status');
 const camFpBtn = document.getElementById('cam-fp-btn');
@@ -1866,6 +1998,7 @@ const sensVal = document.getElementById('sens-val');
 
 const hudEl = document.getElementById('hud');
 const damageVignette = document.getElementById('damage-vignette');
+const clawOverlay = document.getElementById('claw-overlay');
 const scopeOverlay = document.getElementById('scope-overlay');
 const scopeRangeEl = document.getElementById('scope-range');
 const crosshairEl = document.getElementById('crosshair');
@@ -2174,12 +2307,20 @@ socket.on('worldInit', (data) => {
   chatMessagesEl.innerHTML = '';
   renderLeaderboard(data.leaderboard || []);
 
-  joinFields.classList.add('hidden');
+  authSection.classList.add('hidden');
+  playBtn.classList.remove('hidden');
   playBtn.textContent = 'Resume Hunt';
   menuOverlay.classList.add('hidden');
   hudEl.classList.remove('hidden');
   if (isEmbedded) embedHintEl.classList.remove('hidden');
   tryLockPointer();
+});
+
+socket.on('authRequired', (evt) => {
+  clearSavedAuth();
+  showAuthError((evt && evt.error) || 'Please sign in with your email to play.');
+  menuOverlay.classList.remove('hidden');
+  hudEl.classList.add('hidden');
 });
 
 socket.on('playerJoined', upsertRemotePlayer);
@@ -2198,7 +2339,13 @@ socket.on('worldTick', (tick) => {
     for (let i = 0; i < tick.a.length; i++) {
       const snap = tick.a[i];
       const entry = animalsMap.get(snap.id);
-      if (entry) { entry.targetPos.set(snap.x, snap.y, snap.z); entry.targetYaw = snap.yaw; entry.speed = snap.speed; entry.state = snap.state; }
+      if (entry) {
+        entry.targetPos.set(snap.x, snap.y, snap.z);
+        entry.targetYaw = snap.yaw;
+        entry.speed = snap.speed;
+        entry.state = snap.state;
+        entry.bleeding = !!snap.bleeding;
+      }
     }
   }
 });
@@ -2228,12 +2375,14 @@ socket.on('predatorAlert', (evt) => {
 });
 
 socket.on('playerDamaged', (evt) => {
-  state.hp = evt.hp; state.cameraShake = 0.45;
-  state.vel.x += (evt.knockX || 0) * 11; state.vel.z += (evt.knockZ || 0) * 11; state.vel.y = 5.5; state.onGround = false;
-  sound.playPredatorSound('bear', 1);
+  state.hp = evt.hp; state.cameraShake = 0.72;
+  state.vel.x += (evt.knockX || 0) * 13; state.vel.z += (evt.knockZ || 0) * 13; state.vel.y = 6.2; state.onGround = false;
+  sound.playClawSlash();
+  sound.playPredatorSound(evt.species || 'bear', 1);
   damageVignette.classList.add('active');
-  setTimeout(() => damageVignette.classList.remove('active'), 360);
-  showScorePopup(`ATTACKED BY ${(evt.source || 'PREDATOR').toUpperCase()}! -${evt.damage} HP`);
+  clawOverlay.classList.add('active');
+  setTimeout(() => { damageVignette.classList.remove('active'); clawOverlay.classList.remove('active'); }, 450);
+  showScorePopup(`MAULED BY ${(evt.source || 'PREDATOR').toUpperCase()}! -${evt.damage} HP`);
 });
 
 socket.on('playerRespawn', (evt) => {
@@ -2308,15 +2457,33 @@ socket.on('bulletFired', (evt) => {
   }
 });
 
+socket.on('animalWounded', (evt) => {
+  const pt = new THREE.Vector3(evt.x, evt.y + 0.9, evt.z);
+  spawnBloodSpray(pt, evt.heavy ? 24 : 14, evt.heavy ? 7.5 : 5.2);
+  spawnBloodDecal(evt.x, evt.z, evt.heavy ? 0.85 : 0.55);
+});
+
 socket.on('animalHit', (evt) => {
   showHitmarker(false); sound.playHit(false);
-  showScorePopup(`HIT ${evt.species.toUpperCase()} (${evt.distance}m) • ${Math.max(1, Math.round((evt.hp / evt.maxHp) * 100))}% HP`);
+  showScorePopup(`${evt.isHeadshot ? 'CRITICAL ' : ''}HIT ${evt.species.toUpperCase()} (${evt.distance}m) • ${Math.max(1, Math.round((evt.hp / evt.maxHp) * 100))}% HP`);
 });
 
 socket.on('animalKilled', (evt) => {
   const entry = animalsMap.get(evt.animalId);
-  if (entry) { entry.state = 'dead'; entry.speed = 0; }
-  spawnImpactBurst(new THREE.Vector3(evt.x, evt.y + 0.9, evt.z), evt.isGolden ? 0xfde047 : 0xef4444);
+  if (entry) {
+    entry.state = 'dead';
+    entry.speed = 0;
+    entry.bleeding = false;
+    // Dramatic ballistic knockback tumble away from bullet!
+    const heavy = evt.weapon === 'sniper' || evt.weapon === 'shotgun' || evt.isHeadshot;
+    const kb = heavy ? 1.85 : 0.75;
+    entry.targetPos.x += (evt.dirX || 0) * kb;
+    entry.targetPos.z += (evt.dirZ || 0) * kb;
+  }
+  const killPt = new THREE.Vector3(evt.x, evt.y + 0.95, evt.z);
+  spawnBloodSpray(killPt, evt.isHeadshot || evt.weapon === 'sniper' || evt.weapon === 'shotgun' ? 38 : 24, 8.8, new THREE.Vector3(evt.dirX || 0, 0.35, evt.dirZ || 0));
+  spawnBloodDecal(evt.x, evt.z, evt.species === 'bear' || evt.species === 'moose' ? 1.55 : 1.1);
+  if (evt.isGolden) spawnImpactBurst(killPt, 0xfde047);
 
   const labels = {
     deer: evt.isGolden ? 'Golden Stag' : (evt.isBuck ? 'Buck' : 'Deer'),
@@ -2407,7 +2574,11 @@ function spawnFlyingArrow(start, end) {
   flyingArrows.push({ mesh: arrow, start: start.clone(), end: end.clone(), t: 0, duration: Math.max(0.06, Math.min(0.45, start.distanceTo(end) / 95)), stickTimer: 1.5 });
 }
 
-const particleGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+const particleGeo = new THREE.SphereGeometry(0.055, 6, 6);
+const bloodDecals = [];
+const bloodDecalGeo = new THREE.CircleGeometry(1, 14);
+bloodDecalGeo.rotateX(-Math.PI / 2);
+
 function spawnImpactBurst(point, colorHex) {
   for (let i = 0; i < 8; i++) {
     const p = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 }));
@@ -2415,6 +2586,37 @@ function spawnImpactBurst(point, colorHex) {
     const vel = new THREE.Vector3((Math.random() - 0.5) * 5.2, 1.8 + Math.random() * 3.8, (Math.random() - 0.5) * 5.2);
     scene.add(p);
     impactParticles.push({ mesh: p, vel, life: 0.45, maxLife: 0.45 });
+  }
+}
+
+function spawnBloodSpray(point, count = 18, speed = 6.5, dirVec = null) {
+  const shades = [0x991b1b, 0xb91c1c, 0xdc2626, 0x7f1d1d];
+  for (let i = 0; i < count; i++) {
+    const col = shades[i % shades.length];
+    const p = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.96 }));
+    p.scale.setScalar(0.75 + Math.random() * 1.15);
+    p.position.copy(point);
+    const vel = new THREE.Vector3(
+      (Math.random() - 0.5) * speed + (dirVec ? dirVec.x * speed * 0.7 : 0),
+      1.2 + Math.random() * speed * 0.65,
+      (Math.random() - 0.5) * speed + (dirVec ? dirVec.z * speed * 0.7 : 0)
+    );
+    scene.add(p);
+    impactParticles.push({ mesh: p, vel, life: 0.68, maxLife: 0.68, isBlood: true });
+  }
+}
+
+function spawnBloodDecal(x, z, targetRadius = 0.8) {
+  if (T.isWater(x, z, 0.2)) return;
+  const mat = new THREE.MeshBasicMaterial({ color: 0x6b0f12, transparent: true, opacity: 0.82, depthWrite: false });
+  const decal = new THREE.Mesh(bloodDecalGeo, mat);
+  decal.position.set(x, T.getHeight(x, z) + 0.04, z);
+  decal.scale.set(0.25, 1, 0.25);
+  scene.add(decal);
+  bloodDecals.push({ mesh: decal, mat, curR: 0.25, targetR: targetRadius, life: 45, maxLife: 45 });
+  while (bloodDecals.length > 90) {
+    const old = bloodDecals.shift();
+    scene.remove(old.mesh); old.mat.dispose();
   }
 }
 
@@ -2651,7 +2853,7 @@ function fireWeapon(drawPower = 1.0) {
       if (!firstEnd) firstEnd = r.endPoint;
       pellets.push({ x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z });
       spawnTracer(muzzleOrigin, r.endPoint, 0xffcc66);
-      if (r.hitAnimalId) { hits.push({ animalId: r.hitAnimalId, isHeadshot: r.isHeadshot, point: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z } }); spawnImpactBurst(r.endPoint, 0xdc2626); }
+      if (r.hitAnimalId) { hits.push({ animalId: r.hitAnimalId, isHeadshot: r.isHeadshot, point: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z } }); spawnBloodSpray(r.endPoint, 14, 7.2, r.dir); }
       else if (r.hitTerrain) { anyTerrain = true; if (i % 2 === 0) spawnImpactBurst(r.endPoint, 0xd6c7a1); }
     }
     socket.emit('playerShoot', { weapon: 'shotgun', origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, endPoint: { x: firstEnd.x, y: firstEnd.y, z: firstEnd.z }, pellets, hits, hitTerrain: anyTerrain });
@@ -2660,7 +2862,7 @@ function fireWeapon(drawPower = 1.0) {
     sound.playGunshot(0, 'bow');
     const r = castRayForShot(0, 0, 42 + drawPower * 125);
     spawnFlyingArrow(muzzleOrigin, r.endPoint);
-    if (r.hitAnimalId) spawnImpactBurst(r.endPoint, 0xdc2626);
+    if (r.hitAnimalId) spawnBloodSpray(r.endPoint, 16, 6.0, r.dir);
     else if (r.hitTerrain) spawnImpactBurst(r.endPoint, 0xd6c7a1);
     socket.emit('playerShoot', { weapon: 'bow', drawPower, origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, dir: { x: r.dir.x, y: r.dir.y, z: r.dir.z }, endPoint: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z }, hitAnimalId: r.hitAnimalId, isHeadshot: r.isHeadshot, hitTerrain: r.hitTerrain });
   } else {
@@ -2675,7 +2877,7 @@ function fireWeapon(drawPower = 1.0) {
 
     const r = castRayForShot(0, 0, isSniper ? 340 : 250);
     spawnTracer(muzzleOrigin, r.endPoint, isSniper ? 0xfb923c : 0xffe58f);
-    if (r.hitAnimalId) spawnImpactBurst(r.endPoint, 0xdc2626);
+    if (r.hitAnimalId) spawnBloodSpray(r.endPoint, isSniper ? 28 : 18, isSniper ? 8.5 : 6.5, r.dir);
     else if (r.hitTerrain) spawnImpactBurst(r.endPoint, 0xd6c7a1);
 
     socket.emit('playerShoot', {
@@ -2700,14 +2902,102 @@ function blowDeerCall() {
 }
 
 // ============================================================================
-// Input Listeners
+// Email Account Authentication + Input Listeners
 // ============================================================================
+let authMode = 'signup'; // 'signup' | 'login'
+let authToken = localStorage.getItem('wildlands_token') || '';
+let authUser = null;
+
+function showAuthError(msg) {
+  if (!msg) { authErrorEl.classList.add('hidden'); authErrorEl.textContent = ''; return; }
+  authErrorEl.textContent = msg;
+  authErrorEl.classList.remove('hidden');
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  tabSignup.classList.toggle('active', mode === 'signup');
+  tabLogin.classList.toggle('active', mode === 'login');
+  signupNameGroup.classList.toggle('hidden', mode !== 'signup');
+  authSubmitBtn.textContent = mode === 'signup' ? 'Create Account & Enter Forest' : 'Sign In & Enter Forest';
+  showAuthError('');
+}
+
+function applySignedInUI(user) {
+  authUser = user;
+  signedInNameEl.textContent = user.name;
+  signedInEmailEl.textContent = user.email;
+  signedInBar.classList.remove('hidden');
+  authSection.classList.add('hidden');
+  playBtn.classList.remove('hidden');
+  playBtn.textContent = state.joined ? 'Resume Hunt' : 'Enter the Forest';
+}
+
+function clearSavedAuth() {
+  authToken = '';
+  authUser = null;
+  localStorage.removeItem('wildlands_token');
+  signedInBar.classList.add('hidden');
+  authSection.classList.remove('hidden');
+  playBtn.classList.add('hidden');
+}
+
+tabSignup.addEventListener('click', () => setAuthMode('signup'));
+tabLogin.addEventListener('click', () => setAuthMode('login'));
+
+signoutBtn.addEventListener('click', () => {
+  clearSavedAuth();
+  if (state.joined) {
+    window.location.reload();
+  }
+});
+
+authForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  showAuthError('');
+  sound.init();
+  const email = authEmailInput.value.trim();
+  const password = authPassInput.value;
+  const name = nameInput.value.trim();
+
+  authSubmitBtn.disabled = true;
+  try {
+    const endpoint = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, name })
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      showAuthError(data.error || 'Authentication failed.');
+      return;
+    }
+    authToken = data.token;
+    localStorage.setItem('wildlands_token', authToken);
+    applySignedInUI(data.user);
+    socket.emit('join', { token: authToken });
+  } catch (_) {
+    showAuthError('Could not reach server. Please try again.');
+  } finally {
+    authSubmitBtn.disabled = false;
+  }
+});
+
+// Auto-restore saved email session on load
+if (authToken) {
+  fetch('/api/auth/me', { headers: { Authorization: `Bearer ${authToken}` } })
+    .then(r => (r.ok ? r.json() : Promise.reject()))
+    .then(data => { if (data && data.user) applySignedInUI(data.user); })
+    .catch(() => clearSavedAuth());
+}
+
 playBtn.addEventListener('click', () => {
   sound.init();
-  if (!state.joined) socket.emit('join', { name: nameInput.value.trim() });
+  if (!authToken) { clearSavedAuth(); return; }
+  if (!state.joined) socket.emit('join', { token: authToken });
   else { menuOverlay.classList.add('hidden'); tryLockPointer(); }
 });
-nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); playBtn.click(); } });
 camFpBtn.addEventListener('click', () => setCameraMode('fp'));
 camTpBtn.addEventListener('click', () => setCameraMode('tp'));
 sensSlider.addEventListener('input', () => { state.sensitivity = parseFloat(sensSlider.value); sensVal.textContent = `${state.sensitivity.toFixed(1)}x`; });
@@ -3360,6 +3650,17 @@ function animate() {
     staminaBar.style.width = `${state.stamina}%`;
     hpBar.style.width = `${Math.max(0, Math.min(100, state.hp))}%`;
 
+    // Low-HP pulsing blood edges + muffled heartbeat sound!
+    const lowHp = state.hp > 0 && state.hp < 45;
+    damageVignette.classList.toggle('low-hp', lowHp);
+    if (lowHp) {
+      state.heartbeatTimer = (state.heartbeatTimer || 0) - dt;
+      if (state.heartbeatTimer <= 0) {
+        state.heartbeatTimer = 0.85;
+        sound.playHeartbeat();
+      }
+    }
+
     let moveSpeed = 6.4;
     if (wantsSprint) moveSpeed = 11.2;
     else if (state.crouching) moveSpeed = 3.2;
@@ -3548,7 +3849,31 @@ function animate() {
     rp.mesh.rotation.y += diff * Math.min(1, dt * 12);
     animateHunterMesh(rp.mesh, rp.state, rp.aiming, rp.crouching, rp.targetPitch, dt);
   }
-  for (const animal of animalsMap.values()) animateAnimal(animal, dt);
+  for (const animal of animalsMap.values()) {
+    animateAnimal(animal, dt);
+    // Wounded animals leave a crimson blood trail on the forest floor!
+    if (animal.bleeding && animal.state !== 'dead' && animal.species !== 'eagle' && animal.speed > 0.8) {
+      animal.dripTimer = (animal.dripTimer || 0) - dt;
+      if (animal.dripTimer <= 0) {
+        animal.dripTimer = 0.38;
+        spawnBloodDecal(animal.mesh.position.x, animal.mesh.position.z, 0.34 + Math.random() * 0.24);
+      }
+    }
+  }
+
+  for (let i = bloodDecals.length - 1; i >= 0; i--) {
+    const bd = bloodDecals[i];
+    bd.life -= dt;
+    if (bd.curR < bd.targetR) {
+      bd.curR = Math.min(bd.targetR, bd.curR + dt * 1.4);
+      bd.mesh.scale.set(bd.curR, 1, bd.curR);
+    }
+    if (bd.life <= 0) {
+      scene.remove(bd.mesh); bd.mat.dispose(); bloodDecals.splice(i, 1);
+    } else if (bd.life < 6) {
+      bd.mat.opacity = (bd.life / 6) * 0.82;
+    }
+  }
 
   for (let i = tracers.length - 1; i >= 0; i--) {
     const tr = tracers[i]; tr.life -= dt;

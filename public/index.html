@@ -17,6 +17,18 @@
   <div id="game-container"></div>
   <div id="damage-vignette"></div>
 
+  <!-- Predator Claw Slash Overlay -->
+  <div id="claw-overlay">
+    <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" class="claw-svg">
+      <path d="M 160 120 Q 430 410 780 860" stroke="#dc2626" stroke-width="26" stroke-linecap="round" fill="none" opacity="0.88" />
+      <path d="M 270 90 Q 530 390 860 790" stroke="#991b1b" stroke-width="32" stroke-linecap="round" fill="none" opacity="0.92" />
+      <path d="M 380 110 Q 620 400 910 720" stroke="#dc2626" stroke-width="22" stroke-linecap="round" fill="none" opacity="0.82" />
+      <circle cx="320" cy="310" r="14" fill="#991b1b" opacity="0.7" />
+      <circle cx="670" cy="640" r="18" fill="#dc2626" opacity="0.65" />
+      <circle cx="510" cy="480" r="11" fill="#7f1d1d" opacity="0.75" />
+    </svg>
+  </div>
+
   <!-- Rifle / Sniper Scope Overlay -->
   <div id="scope-overlay" class="hidden">
     <svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice" class="scope-svg">
@@ -234,15 +246,55 @@
         Explore 5 forest landmarks, fish from the Emerald Pond Dock, and hunt 8 wildlife species — deer, moose, bears, timber wolves, wild boars, red foxes, rabbits, eagles &amp; the Golden Stag!
       </p>
 
-      <div id="join-fields" class="form-group">
-        <label for="player-name-input">Hunter Callsign</label>
-        <input
-          id="player-name-input"
-          type="text"
-          maxlength="18"
-          placeholder="Enter your name (e.g. TimberWolf)"
-          autocomplete="off"
-        />
+      <div id="auth-section">
+        <div class="auth-tabs">
+          <button type="button" id="tab-signup" class="auth-tab active">Sign Up with Email</button>
+          <button type="button" id="tab-login" class="auth-tab">Sign In</button>
+        </div>
+
+        <form id="auth-form" class="auth-form" autocomplete="on">
+          <div id="signup-name-group" class="form-group">
+            <label for="player-name-input">Hunter Callsign</label>
+            <input
+              id="player-name-input"
+              type="text"
+              maxlength="18"
+              placeholder="e.g. TimberWolf"
+              autocomplete="username"
+            />
+          </div>
+          <div class="form-group">
+            <label for="auth-email-input">Email Address (Required)</label>
+            <input
+              id="auth-email-input"
+              type="email"
+              required
+              placeholder="you@example.com"
+              autocomplete="email"
+            />
+          </div>
+          <div class="form-group">
+            <label for="auth-pass-input">Password (min 6 characters)</label>
+            <input
+              id="auth-pass-input"
+              type="password"
+              required
+              minlength="6"
+              placeholder="••••••••"
+              autocomplete="current-password"
+            />
+          </div>
+          <div id="auth-error" class="auth-error hidden"></div>
+          <button id="auth-submit-btn" type="submit" class="primary-btn">Create Account &amp; Enter Forest</button>
+        </form>
+      </div>
+
+      <div id="signed-in-bar" class="signed-in-bar hidden">
+        <div class="signed-in-info">
+          <span class="signed-dot"></span>
+          <span>Signed in as <b id="signed-in-name">Hunter</b> (<span id="signed-in-email"></span>)</span>
+        </div>
+        <button type="button" id="signout-btn" class="signout-btn">Sign Out</button>
       </div>
 
       <div class="settings-row">
@@ -259,7 +311,7 @@
         </div>
       </div>
 
-      <button id="play-btn" type="button" class="primary-btn">Enter the Forest</button>
+      <button id="play-btn" type="button" class="primary-btn hidden">Enter the Forest</button>
 
       <div class="controls-grid">
         <div><kbd>W A S D</kbd> Move • <kbd>Shift</kbd> Sprint</div>

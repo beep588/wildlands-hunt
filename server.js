@@ -1,3 +1,5 @@
+const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const http = require('http');
 const express = require('express');
@@ -15,8 +17,133 @@ const io = new Server(server, {
 // Embed-friendly headers (Google Sites / external iframes)
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.removeHeader('X-Frame-Options');
   next();
+});
+app.use(express.json({ limit: '64kb' }));
+
+// ============================================================================
+// Email Account Authentication & Persistent Hunter Profiles
+// ============================================================================
+const DATA_DIR = path.join(__dirname, 'data');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const usersDb = new Map(); // normalized email -> { email, name, salt, hash, score, wood, createdAt }
+const authTokens = new Map(); // token -> normalized email
+
+function loadUsersDb() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (fs.existsSync(USERS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        Object.entries(parsed).forEach(([em, rec]) => usersDb.set(em, rec));
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load users.json, using in-memory store:', err.message);
+  }
+}
+
+let saveUsersTimer = null;
+function scheduleSaveUsers() {
+  if (saveUsersTimer) return;
+  saveUsersTimer = setTimeout(() => {
+    saveUsersTimer = null;
+    try {
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      const obj = Object.fromEntries(usersDb.entries());
+      fs.writeFileSync(USERS_FILE, JSON.stringify(obj, null, 2), 'utf8');
+    } catch (_) { /* ignore read-only fs errors */ }
+  }, 600);
+}
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(String(password), salt, 32).toString('hex');
+}
+
+function issueToken(email) {
+  const token = crypto.randomBytes(24).toString('hex');
+  authTokens.set(token, email);
+  return token;
+}
+
+function persistPlayerProgress(player) {
+  if (!player || !player.email) return;
+  const rec = usersDb.get(player.email);
+  if (!rec) return;
+  rec.score = Math.max(rec.score || 0, player.score || 0);
+  rec.wood = Math.round(player.wood || 0);
+  scheduleSaveUsers();
+}
+
+loadUsersDb();
+
+app.post('/api/auth/signup', (req, res) => {
+  const rawEmail = String((req.body && req.body.email) || '').trim().toLowerCase();
+  const password = String((req.body && req.body.password) || '');
+  const rawName = sanitizeText((req.body && req.body.name) || '', 18);
+
+  if (!EMAIL_RE.test(rawEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+  if (usersDb.has(rawEmail)) {
+    return res.status(409).json({ error: 'An account with this email already exists. Please Sign In instead.' });
+  }
+
+  const name = rawName || rawEmail.split('@')[0].replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || `Hunter_${Math.floor(100 + Math.random() * 900)}`;
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = hashPassword(password, salt);
+  const record = { email: rawEmail, name, salt, hash, score: 0, wood: 450, createdAt: Date.now() };
+
+  usersDb.set(rawEmail, record);
+  scheduleSaveUsers();
+  const token = issueToken(rawEmail);
+
+  return res.json({
+    token,
+    user: { email: record.email, name: record.name, score: record.score, wood: record.wood }
+  });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const rawEmail = String((req.body && req.body.email) || '').trim().toLowerCase();
+  const password = String((req.body && req.body.password) || '');
+
+  if (!EMAIL_RE.test(rawEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  const record = usersDb.get(rawEmail);
+  if (!record) {
+    return res.status(401).json({ error: 'No account found with that email. Create an account first!' });
+  }
+
+  const candidateHash = Buffer.from(hashPassword(password, record.salt), 'hex');
+  const storedHash = Buffer.from(record.hash, 'hex');
+  if (candidateHash.length !== storedHash.length || !crypto.timingSafeEqual(candidateHash, storedHash)) {
+    return res.status(401).json({ error: 'Incorrect password. Please try again.' });
+  }
+
+  const token = issueToken(rawEmail);
+  return res.json({
+    token,
+    user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450 }
+  });
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const auth = String(req.headers.authorization || '');
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const email = authTokens.get(token);
+  const record = email ? usersDb.get(email) : null;
+  if (!record) return res.status(401).json({ error: 'Session expired' });
+  return res.json({
+    user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450 }
+  });
 });
 
 app.get('/healthz', (req, res) => res.status(200).send('ok'));
@@ -429,9 +556,9 @@ function stepWildlife(dt) {
         }
 
         const atkDist = animal.species === 'bear' ? 2.65 : 2.15;
-        if (dist <= atkDist && Math.abs(target.y - animal.y) < 2.2 && now - animal.lastAttackAt > 1350) {
+        if (dist <= atkDist && Math.abs(target.y - animal.y) < 2.2 && now - animal.lastAttackAt > 1250) {
           animal.lastAttackAt = now;
-          const dmg = animal.species === 'bear' ? 35 : (animal.species === 'wolf' ? 22 : 20);
+          const dmg = animal.species === 'bear' ? 42 : (animal.species === 'wolf' ? 28 : 25);
           target.hp = Math.max(0, target.hp - dmg);
           target.lastDamagedAt = now;
           const knockX = dist > 0.01 ? dx / dist : 1;
@@ -440,7 +567,7 @@ function stepWildlife(dt) {
 
           const sock = io.sockets.sockets.get(target.id);
           if (sock) {
-            sock.emit('playerDamaged', { hp: target.hp, damage: dmg, knockX, knockZ, source: sourceLabel });
+            sock.emit('playerDamaged', { hp: target.hp, damage: dmg, knockX, knockZ, source: sourceLabel, species: animal.species });
           }
 
           if (target.hp <= 0) {
@@ -735,13 +862,17 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
 
     player.score += points;
     player.wood = Math.min(2000, (player.wood || 0) + 30);
+    persistPlayerProgress(player);
     socket.emit('woodUpdate', { wood: player.wood });
 
     io.emit('animalKilled', {
       animalId: hitAnimal.id, species: sp, isBuck: hitAnimal.isBuck, isGolden: !!hitAnimal.isGolden,
       killerId: player.id, killerName: player.name, killerColor: player.color,
+      weapon,
       points, streak: player.streak, distance: shotDistance, isHeadshot, bonuses,
-      x: hitAnimal.x, y: hitAnimal.y, z: hitAnimal.z
+      x: hitAnimal.x, y: hitAnimal.y, z: hitAnimal.z,
+      dirX: (hitAnimal.x - player.x) / Math.max(1, shotDistance),
+      dirZ: (hitAnimal.z - player.z) / Math.max(1, shotDistance)
     });
     io.emit('leaderboard', getLeaderboard());
 
@@ -761,13 +892,19 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       });
     }
   } else {
+    hitAnimal.bleeding = true;
     if (sp === 'bear' || sp === 'wolf' || sp === 'boar') {
       triggerPredatorCharge(hitAnimal, player.id, sp === 'boar' ? 7 : 12);
     } else {
       triggerFlee(hitAnimal, player.x, player.z, 9.0);
     }
+    io.emit('animalWounded', {
+      animalId: hitAnimal.id, species: sp,
+      x: hitAnimal.x, y: hitAnimal.y, z: hitAnimal.z,
+      heavy: weapon === 'sniper' || weapon === 'shotgun' || isHeadshot
+    });
     socket.emit('animalHit', {
-      animalId: hitAnimal.id, species: sp, hp: hitAnimal.hp, maxHp: hitAnimal.maxHp, distance: shotDistance
+      animalId: hitAnimal.id, species: sp, hp: hitAnimal.hp, maxHp: hitAnimal.maxHp, distance: shotDistance, isHeadshot
     });
   }
 }
@@ -776,21 +913,29 @@ initWildlife();
 
 io.on('connection', (socket) => {
   socket.on('join', (payload) => {
+    const token = payload && typeof payload.token === 'string' ? payload.token.trim() : '';
+    const email = authTokens.get(token);
+    const userRec = email ? usersDb.get(email) : null;
+    if (!userRec) {
+      socket.emit('authRequired', { error: 'Please sign in with your email to enter the forest.' });
+      return;
+    }
+
     // Always start fresh sessions in bright sunny daytime!
     if (players.size === 0) {
       worldTime = START_DAY_TIME;
     }
-    const rawName = payload && payload.name ? sanitizeText(payload.name, 18) : '';
-    const name = rawName || `Hunter_${Math.floor(100 + Math.random() * 900)}`;
+
+    const name = userRec.name;
     const spawn = getPlayerSpawnPoint();
     const color = PLAYER_COLORS[colorIdx++ % PLAYER_COLORS.length];
 
     const player = {
-      id: socket.id, name, color,
+      id: socket.id, email: userRec.email, name, color,
       x: spawn.x, y: spawn.y, z: spawn.z,
       yaw: Math.atan2(terrain.POND_CENTER.x - spawn.x, terrain.POND_CENTER.z - spawn.z),
       pitch: 0, state: 'idle', aiming: false, crouching: false,
-      weapon: 'rifle', hp: 100, wood: 450, score: 0, streak: 0,
+      weapon: 'rifle', hp: 100, wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
       lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0
     };
     players.set(socket.id, player);
@@ -1106,6 +1251,7 @@ io.on('connection', (socket) => {
     fishingSessions.delete(socket.id);
     const player = players.get(socket.id);
     if (!player) return;
+    persistPlayerProgress(player);
     players.delete(socket.id);
     io.emit('playerLeft', { id: socket.id });
     io.emit('leaderboard', getLeaderboard());
@@ -1140,7 +1286,8 @@ setInterval(() => {
       animalSnapshot.push({
         id: a.id,
         x: +a.x.toFixed(2), y: +a.y.toFixed(2), z: +a.z.toFixed(2),
-        yaw: +a.yaw.toFixed(2), speed: +a.speed.toFixed(1), state: a.state
+        yaw: +a.yaw.toFixed(2), speed: +a.speed.toFixed(1), state: a.state,
+        bleeding: !!a.bleeding
       });
     }
   }
