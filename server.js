@@ -388,7 +388,6 @@ function initWildlife() {
     for (let i = 0; i < count; i++) spawnAnimal(sp);
   });
   spawnAnimal('deer', { isGolden: true });
-  for (let i = 0; i < 4; i++) spawnOutlaw();
 }
 
 function isInSafeZone(x, z) {
@@ -458,98 +457,6 @@ function stepOutlawsAndDrops(dt, now) {
       text: 'A Supply Drop Crate is parachuting into the valley! Follow the orange flare smoke! (+300 pts & +150 Wood)',
       timestamp: now
     });
-  }
-
-  // AI Rival Outlaws
-  let aliveOutlaws = 0;
-  for (const [id, o] of outlaws.entries()) {
-    if (o.state === 'dead') {
-      o.deadTimer -= dt;
-      if (o.deadTimer <= 0) {
-        outlaws.delete(id);
-        io.emit('outlawRemoved', { id });
-      }
-      continue;
-    }
-    aliveOutlaws++;
-
-    // Find nearest vulnerable player outside Camp Safe Zone
-    let target = null, bestDist = 62;
-    for (const p of players.values()) {
-      if (p.hp <= 0 || isInSafeZone(p.x, p.z) || now < (p.spawnShieldUntil || 0)) continue;
-      const d = Math.hypot(p.x - o.x, p.z - o.z);
-      if (d < bestDist) { bestDist = d; target = p; }
-    }
-
-    if (target) {
-      o.state = 'combat';
-      o.aiming = true;
-      const dx = target.x - o.x, dz = target.z - o.z;
-      const desiredYaw = Math.atan2(-dx, -dz);
-      o.yaw = normalizeAngle(o.yaw + normalizeAngle(desiredYaw - o.yaw) * Math.min(1, dt * 6));
-      o.stateTimer -= dt;
-      if (o.stateTimer <= 0) { o.strafeDir *= -1; o.stateTimer = 1.6 + Math.random() * 2.2; }
-
-      // Tactical strafing & keeping medium distance
-      const moveAngle = Math.atan2(dx, dz) + (bestDist < 18 ? Math.PI : (bestDist > 36 ? 0 : o.strafeDir * Math.PI * 0.45));
-      const spd = 3.6;
-      const nx = o.x + Math.sin(moveAngle) * spd * dt;
-      const nz = o.z + Math.cos(moveAngle) * spd * dt;
-      if (!terrain.isWater(nx, nz, 0.8) && !isInSafeZone(nx, nz) && Math.hypot(nx, nz) < terrain.PLAYABLE_RADIUS - 8) {
-        o.x = nx; o.z = nz;
-      }
-
-      // Fire rifle shot at player every ~1.7–2.5s (balanced accuracy so gunfights feel thrilling, not unfair!)
-      if (now - o.lastShotAt > 1750 + Math.random() * 750) {
-        o.lastShotAt = now;
-        const origin = { x: o.x, y: o.y + 1.55, z: o.z };
-        const hitChance = clamp(0.46 - bestDist * 0.0045, 0.16, 0.42);
-        const didHit = Math.random() < hitChance;
-        const missSpread = didHit ? 0.25 : 2.6;
-        const endPoint = {
-          x: target.x + (Math.random() - 0.5) * missSpread,
-          y: target.y + 1.2 + (Math.random() - 0.5) * (didHit ? 0.3 : 1.4),
-          z: target.z + (Math.random() - 0.5) * missSpread
-        };
-        io.emit('bulletFired', { shooterId: o.id, weapon: 'rifle', origin, endPoint, hitKind: didHit ? 'animal' : 'world' });
-
-        if (didHit) {
-          const dmg = 18 + Math.floor(Math.random() * 10);
-          target.hp = Math.max(0, target.hp - dmg);
-          target.lastDamagedAt = now;
-          const sock = io.sockets.sockets.get(target.id);
-          if (sock) {
-            sock.emit('playerDamaged', { hp: target.hp, damage: dmg, knockX: dx / Math.max(1, bestDist), knockZ: dz / Math.max(1, bestDist), source: o.name, species: 'bullet' });
-          }
-          if (target.hp <= 0) {
-            eliminatePlayer(target, { id: o.id, name: o.name, color: '#ef4444' }, 'rifle', Math.round(bestDist), false);
-          }
-        }
-      }
-    } else {
-      o.aiming = false;
-      o.state = 'wander';
-      const dx = o.targetX - o.x, dz = o.targetZ - o.z;
-      o.stateTimer -= dt;
-      if (Math.hypot(dx, dz) < 2.5 || o.stateTimer <= 0) {
-        const a = Math.random() * Math.PI * 2;
-        const tx = clamp(o.x + Math.cos(a) * (18 + Math.random() * 25), -160, 160);
-        const tz = clamp(o.z + Math.sin(a) * (18 + Math.random() * 25), -160, 160);
-        if (!terrain.isWater(tx, tz, 1.2) && !isInSafeZone(tx, tz)) { o.targetX = tx; o.targetZ = tz; }
-        o.stateTimer = 5 + Math.random() * 5;
-      } else {
-        const moveYaw = Math.atan2(dx, dz);
-        o.yaw = normalizeAngle(Math.atan2(-dx, -dz));
-        const nx = o.x + Math.sin(moveYaw) * 2.5 * dt;
-        const nz = o.z + Math.cos(moveYaw) * 2.5 * dt;
-        if (!terrain.isWater(nx, nz, 0.8) && !isInSafeZone(nx, nz)) { o.x = nx; o.z = nz; }
-      }
-    }
-    o.y = terrain.getHeight(o.x, o.z);
-  }
-
-  if (aliveOutlaws < 4 && Math.random() < dt * 0.08) {
-    io.emit('outlawSpawned', serializeOutlaw(spawnOutlaw()));
   }
 }
 
@@ -1410,7 +1317,7 @@ io.on('connection', (socket) => {
     const player = players.get(socket.id);
     if (!player) return;
     if ((player.medkits || 0) <= 0) {
-      socket.emit('buildFeedback', { ok: false, message: 'No Medkits left! Hunt Rival Outlaws or Supply Drops for more.' });
+      socket.emit('buildFeedback', { ok: false, message: 'No Medkits left! Claim Supply Drops or win PvP duels for more.' });
       return;
     }
     if (player.hp >= 100) {
