@@ -5282,7 +5282,7 @@ function animate() {
     }
 
     // Animate all ATVs (wheel spin, steering pivots, headlights & remote interpolation!)
-    const isDark = sunElevation < 0.15;
+    const isDark = Math.sin((state.worldTime - 0.25) * Math.PI * 2) < 0.15;
     for (const v of vehiclesMap.values()) {
       if (v.data.id !== state.drivingAtvId) {
         v.mesh.position.lerp(v.targetPos, Math.min(1, dt * 10));
