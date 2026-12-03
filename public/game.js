@@ -696,6 +696,87 @@ class SoundEngine {
     // Ripstop nylon delta wing snapping taut in alpine wind
     this.playNoiseBurst({ buf: 'pink', duration: 0.28, filterType: 'bandpass', freqStart: 520, freqEnd: 1450, q: 0.9, gainPeak: 0.34, attack: 0.015, reverbAmt: 0.3 });
   }
+
+  playHorseHoof(gallop = false) {
+    if (!this.ctx || !this.brownBuf) return;
+    // Crisp turf hoofbeat double-clop
+    this.playNoiseBurst({ buf: 'brown', duration: 0.06, filterType: 'bandpass', freqStart: 360, freqEnd: 140, q: 1.8, gainPeak: gallop ? 0.22 : 0.14, attack: 0.003 });
+    this.playNoiseBurst({ buf: 'pink', startOffset: gallop ? 0.065 : 0.09, duration: 0.05, filterType: 'bandpass', freqStart: 620, freqEnd: 220, q: 2.0, gainPeak: gallop ? 0.14 : 0.09, attack: 0.003 });
+  }
+
+  playHorseWhinny() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Soft horse breathy snort / whinny
+    this.playNoiseBurst({ buf: 'pink', duration: 0.34, filterType: 'bandpass', freqStart: 1250, freqEnd: 520, q: 3.4, gainPeak: 0.18, attack: 0.02, reverbAmt: 0.35 });
+    this.playNoiseBurst({ buf: 'brown', startOffset: 0.12, duration: 0.28, filterType: 'bandpass', freqStart: 560, freqEnd: 280, q: 2.8, gainPeak: 0.16, attack: 0.02 });
+  }
+
+  playBurnerRoar() {
+    if (!this.ctx || !this.brownBuf) return;
+    // Roaring hot air balloon propane flame jet!
+    this.playNoiseBurst({ buf: 'brown', duration: 0.38, filterType: 'lowpass', freqStart: 380, freqEnd: 190, q: 0.8, gainPeak: 0.32, attack: 0.03 });
+    this.playNoiseBurst({ buf: 'pink', duration: 0.36, filterType: 'bandpass', freqStart: 950, freqEnd: 650, q: 0.7, gainPeak: 0.16, attack: 0.03 });
+  }
+
+  playGrappleFire() {
+    if (!this.ctx || !this.whiteBuf) return;
+    // Steel hook launch clink + rapid reeling wire zip!
+    this.playNoiseBurst({ buf: 'white', duration: 0.06, filterType: 'bandpass', freqStart: 3400, freqEnd: 1600, q: 2.8, gainPeak: 0.3, attack: 0.002 });
+    this.playNoiseBurst({ buf: 'pink', startOffset: 0.04, duration: 0.45, filterType: 'bandpass', freqStart: 1200, freqEnd: 2800, q: 2.2, gainPeak: 0.16, attack: 0.01 });
+  }
+
+  playCameraShutter() {
+    if (!this.ctx || !this.whiteBuf) return;
+    // Authentic mechanical DSLR mirror snap (click-clack!)
+    this.playNoiseBurst({ buf: 'white', duration: 0.028, filterType: 'bandpass', freqStart: 3600, freqEnd: 1800, q: 1.5, gainPeak: 0.28, attack: 0.001 });
+    this.playNoiseBurst({ buf: 'pink', startOffset: 0.055, duration: 0.032, filterType: 'bandpass', freqStart: 2400, freqEnd: 950, q: 1.8, gainPeak: 0.22, attack: 0.001 });
+  }
+
+  playGuitarChord() {
+    if (!this.ctx) return;
+    // Warm acoustic campfire guitar strum (G-major / D-major / Em / C alternating!)
+    const chords = [
+      [196.0, 246.94, 293.66, 392.0, 493.88],
+      [146.83, 220.0, 293.66, 369.99, 440.0],
+      [164.81, 246.94, 329.63, 392.0, 493.88],
+      [130.81, 196.0, 261.63, 329.63, 392.0]
+    ];
+    this._chordIdx = ((this._chordIdx || 0) + 1) % chords.length;
+    const notes = chords[this._chordIdx];
+    const now = this.ctx.currentTime;
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.042;
+      const osc = this.ctx.createOscillator();
+      const lp = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(1600, t); lp.frequency.exponentialRampToValueAtTime(420, t + 1.4);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.075, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.65);
+      osc.connect(lp); lp.connect(g); g.connect(this.master);
+      if (this.reverb) g.connect(this.reverb);
+      osc.start(t); osc.stop(t + 1.7);
+    });
+  }
+
+  playCheckpointChime(finalLap = false) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const tones = finalLap ? [587.3, 784.0, 1174.6] : [659.25, 880.0];
+    tones.forEach((f, i) => {
+      const t = now + i * 0.07;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle'; osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.08, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      osc.connect(g); g.connect(this.master);
+      osc.start(t); osc.stop(t + 0.38);
+    });
+  }
 }
 
 const sound = new SoundEngine();
@@ -1046,6 +1127,25 @@ function buildHammerMesh() {
   muzzle.position.set(0, 0.19, -0.2); hm.add(muzzle);
   hm.userData = { muzzle };
   return hm;
+}
+
+function buildCameraMesh() {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.45, metalness: 0.5 });
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.85 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.08, metalness: 0.9 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.09), bodyMat);
+  g.add(body);
+  const prism = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.04, 0.07), bodyMat);
+  prism.position.set(0, 0.075, 0); g.add(prism);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.12, 14), lensMat);
+  barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0, -0.09); g.add(barrel);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.015, 14), glassMat);
+  glass.rotation.x = Math.PI / 2; glass.position.set(0, 0, -0.15); g.add(glass);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.004, 6, 16), accentMat);
+  ring.position.set(0, 0, -0.12); g.add(ring);
+  return g;
 }
 
 // ============================================================================
@@ -1893,8 +1993,8 @@ sunLight.shadow.bias = -0.0005;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
-// Terrain Mesh (smooth 128x128 grid for fast rendering + analytic heightfield raycasting!)
-const worldObjects = T.generateWorldObjects();
+// Terrain Mesh (smooth 128x128 grid supporting live Pine Valley <-> Rocky Mountain Peaks switching!)
+let worldObjects = T.generateWorldObjects();
 const grassTex = createGrassTexture();
 const terrainGeo = new THREE.PlaneGeometry(T.WORLD_SIZE, T.WORLD_SIZE, 128, 128);
 terrainGeo.rotateX(-Math.PI / 2);
@@ -1907,26 +2007,42 @@ const cGrass = new THREE.Color(0x6d8e4b);
 const cDeepForest = new THREE.Color(0x466335);
 const cRock = new THREE.Color(0x6d6a64);
 const cPeak = new THREE.Color(0x94989a);
+const cRockyGrass = new THREE.Color(0x556b47);
+const cGranite = new THREE.Color(0x646b73);
+const cSnow = new THREE.Color(0xf1f5f9);
 const tmpCol = new THREE.Color();
 
-for (let i = 0; i < posAttr.count; i++) {
-  const vx = posAttr.getX(i);
-  const vz = posAttr.getZ(i);
-  const vy = T.getHeight(vx, vz);
-  posAttr.setY(i, vy);
-  const slope = T.getSlope(vx, vz);
-  const patch = T.valueNoise2D(vx * 0.04 + 3.1, vz * 0.04 - 5.2) * 0.5 + 0.5;
-  if (vy < T.WATER_LEVEL - 0.4) tmpCol.copy(cMud);
-  else if (vy < T.WATER_LEVEL + 0.85) tmpCol.copy(cMud).lerp(cSand, Math.max(0, (vy - (T.WATER_LEVEL - 0.4)) / 1.25));
-  else {
-    tmpCol.copy(cGrass).lerp(cDeepForest, patch * 0.65);
-    if (slope > 0.38) tmpCol.lerp(cRock, Math.min(1, (slope - 0.38) * 2.5));
-    if (vy > 15.5) tmpCol.lerp(cPeak, Math.min(1, (vy - 15.5) / 10) * 0.7);
-  }
-  colors[i * 3] = tmpCol.r; colors[i * 3 + 1] = tmpCol.g; colors[i * 3 + 2] = tmpCol.b;
-}
 terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-terrainGeo.computeVertexNormals();
+
+function populateTerrainGeometry(isRocky = false) {
+  const colAttr = terrainGeo.attributes.color;
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i);
+    const vz = posAttr.getZ(i);
+    const vy = T.getHeight(vx, vz);
+    posAttr.setY(i, vy);
+    const slope = T.getSlope(vx, vz);
+    const patch = T.valueNoise2D(vx * 0.04 + 3.1, vz * 0.04 - 5.2) * 0.5 + 0.5;
+    if (vy < T.WATER_LEVEL - 0.4) {
+      tmpCol.copy(cMud);
+    } else if (vy < T.WATER_LEVEL + 0.85) {
+      tmpCol.copy(cMud).lerp(isRocky ? cGranite : cSand, Math.max(0, (vy - (T.WATER_LEVEL - 0.4)) / 1.25));
+    } else if (isRocky) {
+      tmpCol.copy(cRockyGrass).lerp(cGranite, Math.min(1, patch * 0.55 + Math.max(0, (vy - 4) / 14) * 0.65));
+      if (slope > 0.28) tmpCol.lerp(cGranite, Math.min(1, (slope - 0.28) * 2.6));
+      if (vy > 13.5) tmpCol.lerp(cSnow, Math.min(1, (vy - 13.5) / 8.5));
+    } else {
+      tmpCol.copy(cGrass).lerp(cDeepForest, patch * 0.65);
+      if (slope > 0.38) tmpCol.lerp(cRock, Math.min(1, (slope - 0.38) * 2.5));
+      if (vy > 15.5) tmpCol.lerp(cPeak, Math.min(1, (vy - 15.5) / 10) * 0.7);
+    }
+    colAttr.setXYZ(i, tmpCol.r, tmpCol.g, tmpCol.b);
+  }
+  posAttr.needsUpdate = true;
+  colAttr.needsUpdate = true;
+  terrainGeo.computeVertexNormals();
+}
+populateTerrainGeometry(false);
 const terrainMesh = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({ map: grassTex, vertexColors: true, roughness: 0.94, metalness: 0.02 }));
 terrainMesh.receiveShadow = true;
 scene.add(terrainMesh);
@@ -1984,6 +2100,8 @@ const pondFish = [];
 // Realistic Smooth Pine Trees, River-Worn Granite Rocks, Bushes, Reeds & Grass
 const dummy = new THREE.Object3D();
 const instanceCol = new THREE.Color();
+const mapFoliageRefs = { trunkInst: null, tierMeshes: [], rockInst: null, bushInst: null, grassInst: null, grassCoords: [] };
+const mapLandmarkSnaps = []; // { obj, x, z, yOff, dataObj }
 {
   const trees = worldObjects.trees;
   const trunkGeo = new THREE.CylinderGeometry(0.18, 0.42, 4.4, 12); trunkGeo.translate(0, 2.2, 0);
@@ -2031,6 +2149,8 @@ const instanceCol = new THREE.Color();
   }
   scene.add(trunkInst);
   tierMeshes.forEach(tm => { tm.inst.instanceColor.needsUpdate = true; scene.add(tm.inst); });
+  mapFoliageRefs.trunkInst = trunkInst;
+  mapFoliageRefs.tierMeshes = tierMeshes;
 
   // Smooth natural river-worn boulders (subdivided & noise-sculpted, zero blocky facets!)
   const rocks = worldObjects.rocks;
@@ -2054,6 +2174,7 @@ const instanceCol = new THREE.Color();
   }
   rockInst.instanceColor.needsUpdate = true;
   scene.add(rockInst);
+  mapFoliageRefs.rockInst = rockInst;
 
   // Smooth rounded forest shrubs
   const bushes = worldObjects.bushes;
@@ -2077,6 +2198,7 @@ const instanceCol = new THREE.Color();
   }
   bushInst.instanceColor.needsUpdate = true;
   scene.add(bushInst);
+  mapFoliageRefs.bushInst = bushInst;
 
   const reeds = worldObjects.reeds;
   const reedGeo = new THREE.CylinderGeometry(0.025, 0.05, 1.85, 7); reedGeo.translate(0, 0.9, 0);
@@ -2107,12 +2229,14 @@ const instanceCol = new THREE.Color();
     dummy.position.set(x, y - 0.05, z); dummy.rotation.set((randG() - 0.5) * 0.25, randG() * Math.PI * 2, (randG() - 0.5) * 0.25);
     const s = 0.65 + randG() * 0.95; dummy.scale.set(s, s, s); dummy.updateMatrix();
     grassInst.setMatrixAt(placed, dummy.matrix);
+    mapFoliageRefs.grassCoords.push({ x, z, s });
     instanceCol.copy(baseG).multiplyScalar(0.82 + randG() * 0.38);
     grassInst.setColorAt(placed, instanceCol);
     placed++;
   }
   grassInst.count = placed; grassInst.instanceColor.needsUpdate = true;
   scene.add(grassInst);
+  mapFoliageRefs.grassInst = grassInst;
 }
 
 // ============================================================================
@@ -2155,6 +2279,7 @@ const TOWER_DECK_H = 5.1;
     tg.rotation.y = tw.rotY || 0;
     populateHuntingTower(tg, tw.deckH || TOWER_DECK_H, landmarkAdd(tg), { logMat, plankMat, roofMat, glowMat }, false);
     scene.add(tg);
+    mapLandmarkSnaps.push({ obj: tg, x: tw.x, z: tw.z, yOff: 0, dataObj: tw });
   });
 
   // 1B. All 4 Walkable Canopy Treehouses nestled in giant forest redwoods!
@@ -2164,6 +2289,7 @@ const TOWER_DECK_H = 5.1;
     thg.rotation.y = th.rotY || 0;
     populateTreehouse(thg, th.deckH || 5.0, landmarkAdd(thg), { logMat, plankMat, roofMat, glowMat, foliageMat }, false);
     scene.add(thg);
+    mapLandmarkSnaps.push({ obj: thg, x: th.x, z: th.z, yOff: 0, dataObj: th });
   });
 
   const cf = worldObjects.campfire;
@@ -2394,7 +2520,46 @@ const TOWER_DECK_H = 5.1;
   rackRifle.rotation.y = Math.PI / 2;
   rackRifle.scale.setScalar(1.2);
   cabinGroup.add(rackRifle);
+
+  // 6. Trophy Lodge Wall inside Timber Creek Cabin (unlocks 3D mounts as you harvest big game!)
+  window.__cabinTrophies = {};
+  const trophyDefs = [
+    { key: 'golden_stag', x: -2.4, y: 2.35, z: -2.74, ry: 0, col: 0xfde047 },
+    { key: 'bear', x: 2.4, y: 2.35, z: -2.74, ry: 0, col: 0x5c3c24 },
+    { key: 'moose', x: -3.52, y: 2.35, z: -1.65, ry: Math.PI / 2, col: 0x3b2a1e },
+    { key: 'deer', x: -3.52, y: 2.35, z: 1.65, ry: Math.PI / 2, col: 0x9b683e },
+    { key: 'golden_koi', x: 3.52, y: 2.35, z: -1.65, ry: -Math.PI / 2, col: 0xfacc15 }
+  ];
+  trophyDefs.forEach(td => {
+    const tg = new THREE.Group();
+    tg.position.set(td.x, td.y, td.z);
+    tg.rotation.y = td.ry;
+    const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.08, 8), darkLogMat);
+    shield.rotation.x = Math.PI / 2; tg.add(shield);
+    const mount = new THREE.Group();
+    if (td.key === 'golden_koi') {
+      const fish = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.42, 6, 10), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.65, roughness: 0.25 }));
+      fish.rotation.z = Math.PI / 2; fish.position.z = 0.14; mount.add(fish);
+    } else {
+      const bust = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), new THREE.MeshStandardMaterial({ color: td.col, roughness: 0.6, metalness: td.key === 'golden_stag' ? 0.55 : 0.1 }));
+      bust.scale.set(0.85, 0.95, 1.3); bust.position.z = 0.18; mount.add(bust);
+      if (td.key === 'golden_stag' || td.key === 'moose' || td.key === 'deer') {
+        const aCol = td.key === 'golden_stag' ? 0xfef08a : 0xdfd1b8;
+        const aM = new THREE.MeshStandardMaterial({ color: aCol, roughness: 0.45, metalness: td.key === 'golden_stag' ? 0.7 : 0.1 });
+        [-1, 1].forEach(s => {
+          const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.032, 0.56, 6), aM);
+          beam.position.set(s * 0.22, 0.22, 0.16); beam.rotation.z = -s * 0.65; mount.add(beam);
+        });
+      }
+    }
+    mount.visible = false;
+    tg.add(mount);
+    cabinGroup.add(tg);
+    window.__cabinTrophies[td.key] = mount;
+  });
+
   scene.add(cabinGroup);
+  mapLandmarkSnaps.push({ obj: cabinGroup, x: cabinInfo.x, z: cabinInfo.z, yOff: 0, dataObj: cabinInfo });
 
   // 4. Eagle Peak Lookout (96, 80) — High alpine sniper platform & fluttering flag
   const peakGroup = new THREE.Group();
@@ -2408,6 +2573,7 @@ const TOWER_DECK_H = 5.1;
   const beaconFire = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.15, 5), new THREE.MeshBasicMaterial({ color: 0xffaa00 }));
   beaconFire.position.set(2.2, 0.85, 2.2); peakGroup.add(beaconFire);
   scene.add(peakGroup);
+  mapLandmarkSnaps.push({ obj: peakGroup, x: peakInfo.x, z: peakInfo.z, yOff: 0, dataObj: peakInfo });
 
   // 5. Whispering Stone Ruins (-90, 74) — Ancient mossy stone circle & glowing fireflies
   const ruinsGroup = new THREE.Group();
@@ -2432,6 +2598,7 @@ const TOWER_DECK_H = 5.1;
   const altar = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.1, 0.9, 7), runeStoneMat);
   altar.position.y = 0.45; ruinsGroup.add(altar);
   scene.add(ruinsGroup);
+  mapLandmarkSnaps.push({ obj: ruinsGroup, x: ruinsInfo.x, z: ruinsInfo.z, yOff: 0, dataObj: ruinsInfo });
 
   const ffGeo = new THREE.SphereGeometry(0.08, 5, 5);
   const ffMat = new THREE.MeshBasicMaterial({ color: 0x6ee7b7 });
@@ -2834,6 +3001,335 @@ function launchClaySkeetBurst() {
   }
 }
 
+// ============================================================================
+// ULTIMATE EXPANSION: Waterfall Crystal Cave, Wild Horses, Hot Air Balloon,
+// Off-Road Race Track, Grappling Hook, Thermal Vision & Rocky Mountain Map!
+// ============================================================================
+const wildHorses = [];
+const RACE_CHECKPOINTS = [];
+let waterfallMesh = null;
+const hotAirBalloon = {
+  mesh: new THREE.Group(),
+  flame: null,
+  x: -14, y: T.getHeight(-14, -10), z: -10,
+  velY: 0, homeX: -14, homeZ: -10
+};
+
+// 1. Hidden Walk-In Mountain Cave & Rushing Waterfall (-48, 38)
+{
+  const caveInfo = worldObjects.cave || { x: -48, z: 38, y: T.getHeight(-48, 38) };
+  const cg = new THREE.Group();
+  cg.position.set(caveInfo.x, caveInfo.y, caveInfo.z);
+  const cliffMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x5c6368, roughness: 0.94 });
+  const darkRockMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x3f454a, roughness: 0.96 });
+  const boulderGeo = new THREE.IcosahedronGeometry(1.0, 2);
+
+  // Sculpted natural granite cavern walls, arched roof & cliff overhang (wide open walk-in mouth at -Z!)
+  const archRocks = [
+    [-5.2, 2.2, 0.5, 3.2, 3.6, 5.2], [5.2, 2.2, 0.5, 3.2, 3.6, 5.2],
+    [-4.8, 3.4, 5.2, 3.4, 4.2, 3.6], [4.8, 3.4, 5.2, 3.4, 4.2, 3.6],
+    [0, 3.2, 7.6, 5.8, 4.4, 2.8],     // deep rear cave wall
+    [0, 6.4, 2.8, 6.2, 2.6, 5.8],     // towering cavern roof arch
+    [-2.8, 5.6, -1.8, 2.8, 2.2, 2.4], [2.8, 5.6, -1.8, 2.8, 2.2, 2.4],
+    [0, 7.8, -1.6, 4.6, 2.0, 2.5]     // waterfall cliff lip!
+  ];
+  archRocks.forEach(([rx, ry, rz, sx, sy, sz], i) => {
+    const b = new THREE.Mesh(boulderGeo, i % 2 === 0 ? cliffMat : darkRockMat);
+    b.position.set(rx, ry, rz); b.scale.set(sx, sy, sz); b.rotation.set(i * 0.4, i * 0.9, i * 0.2);
+    b.receiveShadow = true; cg.add(b);
+  });
+
+  // Shimmering Translucent Waterfall Curtain cascading over the cave entrance!
+  const wfCanvas = document.createElement('canvas');
+  wfCanvas.width = 128; wfCanvas.height = 256;
+  const wctx = wfCanvas.getContext('2d');
+  const grad = wctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, 'rgba(224, 242, 254, 0.85)');
+  grad.addColorStop(0.5, 'rgba(56, 189, 248, 0.55)');
+  grad.addColorStop(1, 'rgba(240, 249, 255, 0.9)');
+  wctx.fillStyle = grad; wctx.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 40; i++) {
+    wctx.fillStyle = 'rgba(255,255,255,0.45)';
+    wctx.fillRect((i * 19) % 124, (i * 37) % 240, 3, 28 + (i % 5) * 10);
+  }
+  const wfTex = new THREE.CanvasTexture(wfCanvas);
+  wfTex.wrapS = wfTex.wrapT = THREE.RepeatWrapping;
+  waterfallMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.6, 7.2),
+    new THREE.MeshBasicMaterial({ map: wfTex, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+  );
+  waterfallMesh.position.set(0, 3.6, -2.85);
+  cg.add(waterfallMesh);
+
+  // Shallow misty turquoise plunge pool in front of the waterfall
+  const wfPool = new THREE.Mesh(
+    new THREE.CircleGeometry(4.4, 20),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.52 })
+  );
+  wfPool.rotation.x = -Math.PI / 2; wfPool.position.set(0, 0.08, -3.5);
+  cg.add(wfPool);
+
+  // 7 Glowing Amethyst & Cyan Cave Crystals inside the secret chamber (zero PointLights!)
+  const cryCols = [0x38bdf8, 0xc084fc, 0x22d3ee, 0xe879f9, 0x34d399];
+  [[-2.8, 0.7, 2.4], [2.7, 0.8, 2.8], [-2.2, 0.9, 5.0], [2.4, 0.7, 5.2], [0, 1.0, 5.8], [-3.1, 2.2, 3.6], [3.0, 2.1, 4.1]].forEach(([cx, cy, cz], idx) => {
+    const cry = new THREE.Mesh(new THREE.OctahedronGeometry(0.45 + (idx % 3) * 0.14, 0), new THREE.MeshBasicMaterial({ color: cryCols[idx % cryCols.length] }));
+    cry.scale.set(0.55, 1.7, 0.55);
+    cry.position.set(cx, cy, cz);
+    cry.rotation.set((idx % 2 ? 0.25 : -0.2), idx * 0.8, (idx % 3 - 1) * 0.25);
+    cg.add(cry);
+  });
+
+  scene.add(cg);
+  mapLandmarkSnaps.push({ obj: cg, x: caveInfo.x, z: caveInfo.z, yOff: 0, dataObj: caveInfo });
+}
+
+// 2. Three Rideable Wild Horses (Smooth Organic 3D Models — Press E to Mount & Gallop!)
+function buildHorseMesh(coatHex, maneHex) {
+  const root = new THREE.Group();
+  const coatMat = new THREE.MeshStandardMaterial({ map: furTex, color: coatHex, roughness: 0.8 });
+  const maneMat = new THREE.MeshStandardMaterial({ color: maneHex, roughness: 0.9 });
+  const hoofMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.55 });
+  const saddleMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.75 });
+
+  // Horse faces -Z in local space!
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.15, 8, 14), coatMat);
+  torso.rotation.x = Math.PI / 2; torso.position.set(0, 1.32, 0); torso.castShadow = true; root.add(torso);
+  const saddle = new THREE.Mesh(new THREE.CapsuleGeometry(0.44, 0.44, 6, 10), saddleMat);
+  saddle.rotation.x = Math.PI / 2; saddle.scale.set(1.02, 1.0, 0.55); saddle.position.set(0, 1.56, 0.04); root.add(saddle);
+
+  const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.65, 6, 10), coatMat);
+  neck.position.set(0, 1.78, -0.78); neck.rotation.x = 0.55; root.add(neck);
+  const mane = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.68, 5, 8), maneMat);
+  mane.position.set(0, 1.9, -0.64); mane.rotation.x = 0.55; root.add(mane);
+  const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.42, 6, 10), coatMat);
+  head.position.set(0, 2.08, -1.16); head.rotation.x = -0.95; root.add(head);
+  [-0.1, 0.1].forEach(ex => {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 6), coatMat);
+    ear.position.set(ex, 2.28, -0.98); root.add(ear);
+  });
+
+  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.68, 5, 8), maneMat);
+  tail.position.set(0, 1.18, 0.94); tail.rotation.x = 0.32; root.add(tail);
+
+  const legs = [];
+  [[-0.24, 1.05, -0.58], [0.24, 1.05, -0.58], [-0.24, 1.05, 0.58], [0.24, 1.05, 0.58]].forEach(([lx, ly, lz]) => {
+    const lp = new THREE.Group(); lp.position.set(lx, ly, lz);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.065, 0.98, 8), coatMat);
+    leg.position.y = -0.49; lp.add(leg);
+    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 8), hoofMat);
+    hoof.position.y = -1.0; lp.add(hoof);
+    root.add(lp); legs.push(lp);
+  });
+  return { root, legs, tail };
+}
+{
+  const horseDefs = [
+    { name: 'Chestnut Stallion', coat: 0x7c3f1d, mane: 0x26150c, x: 11, z: -8 },
+    { name: 'Palomino Mustang', coat: 0xd4a359, mane: 0xf8f1dc, x: -38, z: -22 },
+    { name: 'Alpine Dapple Grey', coat: 0x9ca3af, mane: 0x374151, x: 44, z: 18 }
+  ];
+  horseDefs.forEach(hd => {
+    const built = buildHorseMesh(hd.coat, hd.mane);
+    const gy = T.getHeight(hd.x, hd.z);
+    built.root.position.set(hd.x, gy, hd.z);
+    scene.add(built.root);
+    wildHorses.push({
+      ...hd, y: gy, yaw: Math.random() * Math.PI * 2, speed: 0, velY: 0,
+      mesh: built.root, legs: built.legs, tail: built.tail,
+      targetX: hd.x, targetZ: hd.z, wanderTimer: 2 + Math.random() * 4, animPhase: 0, stepAccum: 0
+    });
+  });
+}
+
+// 3. Flyable Hot Air Balloon moored near Hunter's Camp (-14, -10)!
+{
+  const bg = hotAirBalloon.mesh;
+  const basketMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x9a6b3e, roughness: 0.9 });
+  const ropeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.7, roughness: 0.4 });
+
+  // Woven wicker basket (open top so you stand right inside!)
+  const bFloor = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.18, 2.1), basketMat);
+  bFloor.position.y = 0.09; bg.add(bFloor);
+  [[0, 0.62, 1.0, 2.1, 1.05, 0.12], [0, 0.62, -1.0, 2.1, 1.05, 0.12], [1.0, 0.62, 0, 0.12, 1.05, 2.1], [-1.0, 0.62, 0, 0.12, 1.05, 2.1]].forEach(([wx, wy, wz, sx, sy, sz]) => {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), basketMat);
+    w.position.set(wx, wy, wz); bg.add(w);
+  });
+  [[-0.95, -0.95], [0.95, -0.95], [-0.95, 0.95], [0.95, 0.95]].forEach(([rx, rz]) => {
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 3.6, 5), ropeMat);
+    rope.position.set(rx, 2.6, rz); bg.add(rope);
+  });
+  // Propane burner frame + roaring orange flame
+  const burner = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.25, 10), ropeMat);
+  burner.position.y = 3.2; bg.add(burner);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.35, 8), new THREE.MeshBasicMaterial({ color: 0xff8c1a }));
+  flame.position.y = 3.95; flame.scale.setScalar(0.35); bg.add(flame);
+  hotAirBalloon.flame = flame;
+
+  // Colorful striped teardrop balloon envelope
+  const envCanvas = document.createElement('canvas');
+  envCanvas.width = 256; envCanvas.height = 128;
+  const ectx = envCanvas.getContext('2d');
+  const stripeCols = ['#dc2626', '#facc15', '#0284c7', '#f8fafc', '#ea580c', '#16a34a'];
+  for (let i = 0; i < 12; i++) {
+    ectx.fillStyle = stripeCols[i % stripeCols.length];
+    ectx.fillRect(i * (256 / 12), 0, 256 / 12 + 1, 128);
+  }
+  const envTex = new THREE.CanvasTexture(envCanvas);
+  const envMat = new THREE.MeshStandardMaterial({ map: envTex, roughness: 0.65 });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(4.6, 20, 14), envMat);
+  bulb.scale.set(1.0, 1.15, 1.0); bulb.position.y = 8.9; bg.add(bulb);
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(3.45, 1.4, 3.2, 18, 1, true), envMat);
+  skirt.position.y = 5.1; bg.add(skirt);
+
+  bg.position.set(hotAirBalloon.x, hotAirBalloon.y, hotAirBalloon.z);
+  scene.add(bg);
+}
+
+// 4. Six-Gate Off-Road ATV / Horse Race Track with Live Lap Timer!
+{
+  const postMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x6b472a, roughness: 0.9 });
+  const bannerMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+  const startMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const cpDefs = [
+    { x: 14, z: 16, rotY: -0.55 },
+    { x: 42, z: 16, rotY: -1.45 },
+    { x: 64, z: -6, rotY: -2.4 },
+    { x: 38, z: -56, rotY: 2.1 },
+    { x: -24, z: -42, rotY: 0.8 },
+    { x: -24, z: 12, rotY: -0.25 }
+  ];
+  cpDefs.forEach((cp, idx) => {
+    const gy = T.getHeight(cp.x, cp.z);
+    const ag = new THREE.Group();
+    ag.position.set(cp.x, gy, cp.z);
+    ag.rotation.y = cp.rotY;
+    [-3.6, 3.6].forEach(px => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 5.8, 8), postMat);
+      post.position.set(px, 2.7, 0); ag.add(post);
+    });
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.72, 0.28), idx === 0 ? startMat : bannerMat);
+    topBar.position.set(0, 5.2, 0); ag.add(topBar);
+    scene.add(ag);
+    const entry = { idx, x: cp.x, y: gy, z: cp.z, rotY: cp.rotY, mesh: ag, bar: topBar };
+    RACE_CHECKPOINTS.push(entry);
+    mapLandmarkSnaps.push({ obj: ag, x: cp.x, z: cp.z, yOff: 0, dataObj: entry });
+  });
+}
+
+// 5. Grappling Hook Steel Cable Visual (`K` key!)
+const grappleGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+const grappleLine = new THREE.Line(grappleGeo, new THREE.LineBasicMaterial({ color: 0xe2e8f0 }));
+grappleLine.visible = false;
+grappleLine.frustumCulled = false;
+scene.add(grappleLine);
+
+function syncCabinTrophies(trophiesList) {
+  state.trophies = Array.isArray(trophiesList) ? trophiesList : [];
+  if (!window.__cabinTrophies) return;
+  Object.entries(window.__cabinTrophies).forEach(([k, m]) => {
+    m.visible = state.trophies.includes(k);
+  });
+}
+
+function setThermalMode(enabled) {
+  state.thermal = !!enabled;
+  const ov = document.getElementById('thermal-overlay');
+  if (ov) ov.classList.toggle('hidden', !state.thermal);
+  const applyGlow = (root, on) => {
+    root.traverse(o => {
+      if (!o.isMesh || !o.material || !o.material.emissive) return;
+      if (on) {
+        if (!o.userData._origEmissive) {
+          o.userData._origEmissive = o.material.emissive.getHex();
+          o.userData._origEmInt = o.material.emissiveIntensity || 0;
+        }
+        o.material.emissive.setHex(0xff7b00);
+        o.material.emissiveIntensity = 1.45;
+      } else if (o.userData._origEmissive !== undefined) {
+        o.material.emissive.setHex(o.userData._origEmissive);
+        o.material.emissiveIntensity = o.userData._origEmInt;
+      }
+    });
+  };
+  for (const a of animalsMap.values()) applyGlow(a.mesh, state.thermal);
+  for (const rp of remotePlayers.values()) applyGlow(rp.mesh, state.thermal);
+  for (let i = 0; i < wildHorses.length; i++) applyGlow(wildHorses[i].mesh, state.thermal);
+}
+
+function applyClientMap(mapId) {
+  const isRocky = T.setMap(mapId) === 'rocky';
+  state.mapId = isRocky ? 'rocky' : 'pine';
+  worldObjects = T.generateWorldObjects();
+  populateTerrainGeometry(isRocky);
+  waterMesh.material.color.setHex(isRocky ? 0x1b7496 : 0x22687a);
+
+  // Snap all instanced trees, rocks, bushes & grass cleanly onto the new mountain terrain!
+  const trees = worldObjects.trees;
+  if (mapFoliageRefs.trunkInst) {
+    for (let i = 0; i < trees.length; i++) {
+      const tr = trees[i];
+      dummy.position.set(tr.x, tr.y - 0.18, tr.z); dummy.rotation.set(0, tr.rotY, 0); dummy.scale.setScalar(tr.scale); dummy.updateMatrix();
+      mapFoliageRefs.trunkInst.setMatrixAt(i, dummy.matrix);
+      mapFoliageRefs.tierMeshes.forEach((tm, idx) => {
+        dummy.rotation.set(0, tr.rotY + idx * 0.65, 0); dummy.updateMatrix();
+        tm.inst.setMatrixAt(i, dummy.matrix);
+      });
+    }
+    mapFoliageRefs.trunkInst.instanceMatrix.needsUpdate = true;
+    mapFoliageRefs.tierMeshes.forEach(tm => { tm.inst.instanceMatrix.needsUpdate = true; });
+  }
+  if (mapFoliageRefs.rockInst) {
+    const rocks = worldObjects.rocks;
+    for (let i = 0; i < rocks.length; i++) {
+      const rk = rocks[i];
+      dummy.position.set(rk.x, rk.y + rk.scale * rk.scaleY * 0.35, rk.z); dummy.rotation.set(rk.rotX, rk.rotY, rk.rotZ);
+      dummy.scale.set(rk.scale * (isRocky ? 1.35 : 1), rk.scale * rk.scaleY * (isRocky ? 1.45 : 1), rk.scale * (isRocky ? 1.35 : 1));
+      dummy.updateMatrix();
+      mapFoliageRefs.rockInst.setMatrixAt(i, dummy.matrix);
+    }
+    mapFoliageRefs.rockInst.instanceMatrix.needsUpdate = true;
+  }
+  if (mapFoliageRefs.bushInst) {
+    const bushes = worldObjects.bushes;
+    for (let i = 0; i < bushes.length; i++) {
+      const b = bushes[i];
+      dummy.position.set(b.x, b.y + 0.35 * b.scale, b.z); dummy.rotation.set(0, b.rotY, 0); dummy.scale.set(b.scale * 1.2, b.scale * 0.78, b.scale * 1.15); dummy.updateMatrix();
+      mapFoliageRefs.bushInst.setMatrixAt(i, dummy.matrix);
+    }
+    mapFoliageRefs.bushInst.instanceMatrix.needsUpdate = true;
+  }
+  if (mapFoliageRefs.grassInst) {
+    for (let i = 0; i < mapFoliageRefs.grassCoords.length; i++) {
+      const g = mapFoliageRefs.grassCoords[i];
+      const gy = T.getHeight(g.x, g.z);
+      dummy.position.set(g.x, gy - 0.05, g.z); dummy.rotation.set(0, i, 0); dummy.scale.setScalar(isRocky && gy > 13 ? 0.01 : g.s); dummy.updateMatrix();
+      mapFoliageRefs.grassInst.setMatrixAt(i, dummy.matrix);
+    }
+    mapFoliageRefs.grassInst.instanceMatrix.needsUpdate = true;
+  }
+
+  // Snap every landmark, tower, treehouse, cave, race gate, horse & hot air balloon to new height!
+  mapLandmarkSnaps.forEach(s => {
+    const ny = T.getHeight(s.x, s.z);
+    s.obj.position.y = ny + (s.yOff || 0);
+    if (s.dataObj) s.dataObj.y = ny;
+  });
+  STUNT_RAMPS.forEach(rm => { rm.y = T.getHeight(rm.x, rm.z); });
+  GEYSERS.forEach(gs => { gs.y = T.getHeight(gs.x, gs.z); });
+  SKEET_MACHINE.y = T.getHeight(SKEET_MACHINE.x, SKEET_MACHINE.z);
+  wildHorses.forEach(h => { h.y = T.getHeight(h.x, h.z); h.mesh.position.y = h.y; });
+  hotAirBalloon.x = hotAirBalloon.homeX; hotAirBalloon.z = hotAirBalloon.homeZ;
+  hotAirBalloon.y = T.getHeight(hotAirBalloon.homeX, hotAirBalloon.homeZ);
+  hotAirBalloon.mesh.position.set(hotAirBalloon.x, hotAirBalloon.y, hotAirBalloon.z);
+
+  const pill = document.getElementById('map-switch-pill');
+  if (pill) {
+    pill.textContent = isRocky ? '⛰ Rocky Mountains [M]' : '🌲 Pine Valley [M]';
+    pill.classList.toggle('rocky', isRocky);
+  }
+  showScorePopup(isRocky ? '⛰ ARRIVED AT ROCKY MOUNTAIN PEAKS! (Snow Summits & Alpine Crags)' : '🌲 RETURNED TO PINE VALLEY!');
+}
+
 // Smooth Organic Clouds
 const clouds = [];
 {
@@ -2866,7 +3362,8 @@ const fpModels = {
   sniper: buildSniperMesh(),
   repeater: buildRepeaterMesh(),
   fishing_rod: buildFishingRodMesh(),
-  hammer: buildHammerMesh()
+  hammer: buildHammerMesh(),
+  camera: buildCameraMesh()
 };
 Object.entries(fpModels).forEach(([k, m]) => {
   m.visible = k === 'rifle';
@@ -2925,7 +3422,8 @@ const WEAPONS = {
   sniper: { name: 'HEAVY .50 CAL SNIPER', maxAmmo: 3, reloadTime: 2.35, cooldown: 1.05, pipClass: 'sniper', scopeFov: 12, zoomLabel: 'ZOOM 6.0x • .50 CAL' },
   repeater: { name: 'LEVER-ACTION CARBINE', maxAmmo: 8, reloadTime: 1.7, cooldown: 0.28, pipClass: '', scopeFov: 44 },
   fishing_rod: { name: 'EMERALD FISHING ROD', maxAmmo: 1, reloadTime: 0.5, cooldown: 0.4, pipClass: 'rod', scopeFov: 64 },
-  hammer: { name: 'CABIN BUILDER HAMMER', maxAmmo: 1, reloadTime: 0.3, cooldown: 0.28, pipClass: 'rod', scopeFov: 70 }
+  hammer: { name: 'CABIN BUILDER HAMMER', maxAmmo: 1, reloadTime: 0.3, cooldown: 0.28, pipClass: 'rod', scopeFov: 70 },
+  camera: { name: 'WILDLIFE DSLR CAMERA', maxAmmo: 1, reloadTime: 0.3, cooldown: 0.5, pipClass: 'rod', scopeFov: 26 }
 };
 
 const isEmbedded = window.self !== window.top;
@@ -2943,7 +3441,7 @@ const state = {
 
   weapon: 'rifle',
   lastCombatWeapon: 'rifle',
-  ammoByWeapon: { rifle: 5, shotgun: 2, bow: 99, sniper: 3, repeater: 8, fishing_rod: 1, hammer: 1 },
+  ammoByWeapon: { rifle: 5, shotgun: 2, bow: 99, sniper: 3, repeater: 8, fishing_rod: 1, hammer: 1, camera: 1 },
   aiming: false, aimFactor: 0,
   reloading: false, reloadTimer: 0,
   shotCooldown: 0, callCooldown: 0,
@@ -2960,7 +3458,7 @@ const state = {
 
   recoilPitch: 0, recoilZ: 0, boltAnim: 0, muzzleFlashTimer: 0,
   bobPhase: 0, stepAccum: 0, swayX: 0, swayY: 0,
-  traps: 3, safeMode: false, gliding: false, inBoat: false, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, atvVelY: 0, atvAirTime: 0, atvJumpStart: null, lastAtvSend: 0, zipline: null, geyserCooldown: 0,
+  traps: 3, safeMode: false, gliding: false, inBoat: false, inBalloon: false, ridingHorseIdx: -1, thermal: false, grappleTarget: null, mapId: 'pine', trophies: [], raceActive: false, raceStartMs: 0, raceNextCp: 0, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, atvVelY: 0, atvAirTime: 0, atvJumpStart: null, lastAtvSend: 0, zipline: null, geyserCooldown: 0,
   worldTime: 0.44, activeEvent: null, lastNetSend: 0
 };
 
@@ -3669,6 +4167,9 @@ socket.on('worldInit', (data) => {
   chestsMap.clear();
   (data.chests || []).forEach(upsertChestClient);
 
+  syncCabinTrophies(data.trophies || []);
+  if (data.mapId && data.mapId !== state.mapId) applyClientMap(data.mapId);
+
   state.weather = data.weather || 'clear';
   sound.setRain(state.weather === 'rain');
   updateSupplyCrateClient(data.supplyDrop || null);
@@ -4050,6 +4551,47 @@ socket.on('chestRespawned', upsertChestClient);
 socket.on('skeetConfirmed', (evt) => {
   showHitmarker(true);
   showScorePopup(evt.sweep ? `🏆 PERFECT 3/3 CLAY SWEEP! (+${evt.points} PTS)` : `🟠 CLAY SHATTERED! (+${evt.points} PTS)`);
+});
+
+socket.on('mapChanged', (evt) => {
+  if (state.drivingAtvId) dismountAtv();
+  state.inBoat = false; state.inBalloon = false; state.ridingHorseIdx = -1;
+  state.zipline = null; state.gliding = false; state.grappleTarget = null;
+  applyClientMap(evt.mapId);
+  (evt.vehicles || []).forEach(upsertVehicleClient);
+  (evt.barrels || []).forEach(upsertBarrelClient);
+  (evt.chests || []).forEach(upsertChestClient);
+  const me = (evt.players || []).find(p => p.id === state.selfId);
+  if (me) { state.pos.set(me.x, me.y, me.z); state.vel.set(0, 0, 0); }
+});
+
+socket.on('trophyUnlocked', (evt) => {
+  syncCabinTrophies(evt.trophies || []);
+  showScorePopup(`🏆 NEW TROPHY MOUNTED IN TIMBER CREEK CABIN: ${String(evt.key || '').replace('_', ' ').toUpperCase()}!`);
+});
+
+socket.on('photoScored', (evt) => {
+  showScorePopup(evt.isGolden
+    ? `📸 LEGENDARY PHOTO: ${evt.subject.toUpperCase()}! (+${evt.points} PTS)`
+    : `📸 WILDLIFE PHOTO: ${evt.subject.toUpperCase()} (${evt.distance}m) +${evt.points} PTS`);
+});
+
+socket.on('raceFinished', (evt) => {
+  sound.playCheckpointChime(true);
+  const tag = evt.isRecord ? '🏆 NEW TRACK RECORD!' : '🏁 LAP COMPLETE!';
+  if (evt.racerId === state.selfId) {
+    showScorePopup(`${tag} ${evt.time}s (+${evt.points} PTS)`);
+  }
+  addKillFeed(`🏁 ${evt.racerName} finished the Off-Road Race in ${evt.time}s!${evt.isRecord ? ' (RECORD!)' : ''}`, '#facc15');
+});
+
+socket.on('emotePlayed', (evt) => {
+  if (evt.kind === 'guitar') {
+    if (Math.hypot(state.pos.x - evt.x, state.pos.z - evt.z) < 48) sound.playGuitarChord();
+    addKillFeed(`🎸 ${evt.name} strums a cozy campfire guitar chord`, evt.color || '#fde047');
+  } else {
+    addKillFeed(`👋 ${evt.name} waves to nearby hunters!`, evt.color || '#86efac');
+  }
 });
 
 socket.on('outlawSpawned', upsertOutlawClient);
@@ -4499,6 +5041,65 @@ function tryPlaceTrap() {
   socket.emit('placeTrap', { x: tx, z: tz });
 }
 
+function tryFireGrapple() {
+  if (!state.joined || state.drivingAtvId || state.inBoat || state.inBalloon || state.ridingHorseIdx >= 0) return;
+  raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+  const maxD = 62;
+  raycaster.far = maxD;
+  const tHit = raycastTerrainFast(raycaster.ray.origin, raycaster.ray.direction, maxD);
+  let best = tHit ? { point: tHit.point, distance: tHit.distance } : null;
+  // Also allow grappling onto any building, tower, treehouse, or cliff!
+  const grappleTargets = [];
+  for (const b of buildingsMap.values()) grappleTargets.push(b.mesh);
+  mapLandmarkSnaps.forEach(s => grappleTargets.push(s.obj));
+  const mHits = raycaster.intersectObjects(grappleTargets, true);
+  if (mHits.length > 0 && (!best || mHits[0].distance < best.distance)) {
+    best = { point: mHits[0].point.clone(), distance: mHits[0].distance };
+  }
+  if (!best || best.distance < 3.5) {
+    showScorePopup('🪝 Aim at a Cliff, Treehouse, Tower, or Cabin Roof (within 60m) & press K!');
+    return;
+  }
+  state.grappleTarget = best.point.clone().add(new THREE.Vector3(0, 1.2, 0));
+  state.gliding = false;
+  state.zipline = null;
+  state.onGround = false;
+  sound.playGrappleFire();
+  showScorePopup('🪝 GRAPPLING HOOK LATCHED!');
+}
+
+function snapWildlifePhoto() {
+  if (state.shotCooldown > 0) return;
+  state.shotCooldown = 0.6;
+  sound.playCameraShutter();
+  const flashEl = document.getElementById('camera-flash');
+  if (flashEl) {
+    flashEl.classList.add('flash');
+    setTimeout(() => flashEl.classList.remove('flash'), 60);
+  }
+  const r = castRayForShot(0, 0, 140);
+  if (r.hitAnimalId && animalsMap.has(r.hitAnimalId)) {
+    const a = animalsMap.get(r.hitAnimalId);
+    const label = a.isGolden ? 'Legendary Golden Stag' : a.species;
+    socket.emit('takePhoto', { subject: label, distance: Math.round(r.distance), isAnimal: true, isGolden: !!a.isGolden });
+  } else {
+    // Check if aiming near any wild horse or landmark
+    let foundHorse = null;
+    for (let i = 0; i < wildHorses.length; i++) {
+      const h = wildHorses[i];
+      const toH = new THREE.Vector3(h.x - camera.position.x, h.y + 1.4 - camera.position.y, h.z - camera.position.z);
+      const d = toH.length();
+      if (d < 65 && toH.normalize().dot(r.dir) > 0.96) { foundHorse = { name: h.name, dist: Math.round(d) }; break; }
+    }
+    if (foundHorse) {
+      socket.emit('takePhoto', { subject: foundHorse.name, distance: foundHorse.dist, isAnimal: true, isGolden: false });
+    } else {
+      const loc = T.getLocationAt(state.pos.x, state.pos.z);
+      socket.emit('takePhoto', { subject: loc.name, distance: Math.round(r.distance), isAnimal: false, isGolden: false });
+    }
+  }
+}
+
 function tryChopTree() {
   if (!state.joined) return;
   // 1. Release Zipline early if currently riding
@@ -4506,6 +5107,26 @@ function tryChopTree() {
     state.zipline = null;
     sound.updateZiplineSound(false, 0);
     state.vel.y = 2.0;
+    return;
+  }
+  // 1B. Hop out of Hot Air Balloon basket (press Space mid-air to Hang Glide!)
+  if (state.inBalloon) {
+    state.inBalloon = false;
+    state.pos.set(hotAirBalloon.x + 1.8, hotAirBalloon.y + 0.5, hotAirBalloon.z);
+    state.vel.set(0, 1.5, 0);
+    state.onGround = false;
+    showScorePopup('🎈 Stepped out of Balloon! (Press Space in mid-air to Hang Glide!)');
+    return;
+  }
+  // 1C. Dismount Wild Horse
+  if (state.ridingHorseIdx >= 0) {
+    const h = wildHorses[state.ridingHorseIdx];
+    state.ridingHorseIdx = -1;
+    if (h) {
+      h.speed = 0;
+      state.pos.set(h.x - Math.cos(h.yaw) * 1.8, T.getHeight(h.x - Math.cos(h.yaw) * 1.8, h.z + Math.sin(h.yaw) * 1.8), h.z + Math.sin(h.yaw) * 1.8);
+    }
+    showScorePopup('🐴 Dismounted Wild Horse');
     return;
   }
   // 2. Exit Rowboat back onto nearby dock / shore
@@ -4521,6 +5142,25 @@ function tryChopTree() {
   if (state.drivingAtvId) {
     dismountAtv();
     return;
+  }
+  // 3B. Hop into Hot Air Balloon Basket!
+  if (Math.hypot(state.pos.x - hotAirBalloon.x, state.pos.z - hotAirBalloon.z) <= 4.2 && Math.abs(state.pos.y - hotAirBalloon.y) <= 3.5) {
+    cancelFishing();
+    state.inBalloon = true;
+    showScorePopup('🎈 IN HOT AIR BALLOON! Hold [Space] for Burner • [WASD] Drift • [E] Jump Out!');
+    return;
+  }
+  // 3C. Mount nearby Wild Horse!
+  for (let i = 0; i < wildHorses.length; i++) {
+    const h = wildHorses[i];
+    if (Math.hypot(state.pos.x - h.x, state.pos.z - h.z) <= 4.4) {
+      cancelFishing();
+      state.ridingHorseIdx = i;
+      h.speed = 0;
+      sound.playHorseWhinny();
+      showScorePopup(`🐴 RIDING ${h.name.toUpperCase()} • WASD Gallop • Space Jump • Shoot from Horseback!`);
+      return;
+    }
   }
   // 4. Mount nearby ATV!
   const nearAtv = findNearbyAtv(5.4);
@@ -4603,8 +5243,9 @@ function handleWorldPropShot(r) {
 }
 
 function fireWeapon(drawPower = 1.0) {
-  if (!state.joined || state.isTypingChat || state.drivingAtvId || state.zipline) return;
+  if (!state.joined || state.isTypingChat || state.drivingAtvId || state.zipline || state.gliding) return;
   if (!state.pointerLocked && !state.embedFallback) return;
+  if (state.weapon === 'camera') { snapWildlifePhoto(); return; }
   if (state.weapon === 'fishing_rod') { handleFishingClick(); return; }
   if (state.weapon === 'hammer') { tryPlaceBuilding(); return; }
   if (state.reloading || state.shotCooldown > 0) return;
@@ -4788,6 +5429,8 @@ camTpBtn.addEventListener('click', () => setCameraMode('tp'));
 sensSlider.addEventListener('input', () => { state.sensitivity = parseFloat(sensSlider.value); sensVal.textContent = `${state.sensitivity.toFixed(1)}x`; });
 chatToggleBtn.addEventListener('click', () => toggleChatPanel());
 pvpZonePillEl.addEventListener('click', () => { if (state.joined) socket.emit('toggleSafeMode'); });
+const mapSwitchPillEl = document.getElementById('map-switch-pill');
+if (mapSwitchPillEl) mapSwitchPillEl.addEventListener('click', () => { if (state.joined) socket.emit('switchMap', {}); });
 
 chatForm.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -4892,7 +5535,7 @@ window.addEventListener('wheel', (e) => {
     cycleBuildPiece(e.deltaY > 0 ? 1 : -1);
     return;
   }
-  const order = ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer'];
+  const order = ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer', 'camera'];
   const next = (order.indexOf(state.weapon) + (e.deltaY > 0 ? 1 : -1) + order.length) % order.length;
   switchWeapon(order[next]);
 });
@@ -4911,8 +5554,20 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'Digit5') switchWeapon('repeater');
   else if (e.code === 'Digit6') switchWeapon('fishing_rod');
   else if (e.code === 'Digit7') switchWeapon('hammer');
+  else if (e.code === 'Digit8') switchWeapon('camera');
   else if (e.code === 'KeyB') switchWeapon(state.weapon === 'hammer' ? (state.lastCombatWeapon || 'rifle') : 'hammer');
   else if (e.code === 'KeyE') tryChopTree();
+  else if (e.code === 'KeyM') socket.emit('switchMap', {});
+  else if (e.code === 'KeyN') {
+    setThermalMode(!state.thermal);
+    showScorePopup(state.thermal ? '◉ THERMAL NIGHT-VISION ON (Animals & Players Highlighted!)' : '◉ Thermal Night-Vision OFF');
+  }
+  else if (e.code === 'KeyK') tryFireGrapple();
+  else if (e.code === 'KeyY') {
+    const cf = worldObjects.campfire;
+    const nearFire = Math.hypot(state.pos.x - cf.x, state.pos.z - cf.z) <= 10 || Math.hypot(state.pos.x - cabinInfo.x, state.pos.z - cabinInfo.z) <= 8;
+    socket.emit('playerEmote', { kind: nearFire ? 'guitar' : 'guitar' });
+  }
   else if (e.code === 'KeyP') socket.emit('toggleSafeMode');
   else if (e.code === 'KeyJ') socket.emit('launchFirework', { x: state.pos.x, y: state.pos.y + 1.8, z: state.pos.z });
   else if (e.code === 'KeyU') {
@@ -4948,7 +5603,15 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyC') state.crouching = !state.crouching;
   else if (e.code === 'ShiftLeft' && state.weapon !== 'fishing_rod' && state.weapon !== 'hammer') state.aiming = true;
   else if (e.code === 'Space') {
-    if (state.gliding) {
+    if (state.inBalloon) {
+      sound.playBurnerRoar();
+    } else if (state.ridingHorseIdx >= 0) {
+      const h = wildHorses[state.ridingHorseIdx];
+      if (h && h.y <= T.getHeight(h.x, h.z) + 0.25) {
+        h.velY = 9.8;
+        sound.playHorseWhinny();
+      }
+    } else if (state.gliding) {
       state.gliding = false;
       sound.updateZiplineSound(false, 0);
     } else if (state.onGround && !state.drivingAtvId && !state.inBoat && !state.zipline) {
@@ -5305,6 +5968,28 @@ function renderRadar(elapsed) {
     ctx.fillStyle = '#facc15';
     ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
   });
+  // Hot Air Balloon (red/yellow circle), Wild Horses (tan dots) & Next Race Checkpoint
+  {
+    const bp = toRadar(hotAirBalloon.x, hotAirBalloon.z);
+    if (bp.dist <= range) {
+      ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(bp.x, bp.y, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(bp.x, bp.y, 2.0, 0, Math.PI * 2); ctx.fill();
+    }
+    wildHorses.forEach(h => {
+      const hp = toRadar(h.x, h.z);
+      if (hp.dist > range) return;
+      ctx.fillStyle = '#d4a359'; ctx.beginPath(); ctx.arc(hp.x, hp.y, 2.6, 0, Math.PI * 2); ctx.fill();
+    });
+    const nextCp = RACE_CHECKPOINTS[state.raceNextCp % RACE_CHECKPOINTS.length];
+    if (nextCp) {
+      const cpP = toRadar(nextCp.x, nextCp.z);
+      if (cpP.dist <= range + 20) {
+        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(cpP.x, cpP.y, 4.5 + Math.sin(elapsed * 7) * 1.2, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+  }
+
   // Hidden Treasure Chests (detected within 48m, or 90m when Buddy the Hunting Dog is out!)
   const chestRange = huntingDog.active ? 95 : 48;
   for (const c of chestsMap.values()) {
@@ -5691,7 +6376,86 @@ function animate() {
     }
 
     let horizSpeed = 0;
-    if (state.zipline) {
+    if (state.grappleTarget) {
+      // === ALPINE GRAPPLING HOOK REEL PHYSICS ===
+      const toT = new THREE.Vector3().subVectors(state.grappleTarget, state.pos);
+      const distG = toT.length();
+      if (distG < 2.2) {
+        state.pos.copy(state.grappleTarget);
+        state.vel.set(0, 3.2, 0);
+        state.grappleTarget = null;
+        grappleLine.visible = false;
+      } else {
+        toT.normalize();
+        state.pos.addScaledVector(toT, 29.0 * dt);
+        state.vel.set(0, 0, 0);
+        state.onGround = false;
+        horizSpeed = 29.0;
+        grappleLine.visible = true;
+        const gPos = grappleGeo.attributes.position;
+        gPos.setXYZ(0, state.pos.x, state.pos.y + 1.2, state.pos.z);
+        gPos.setXYZ(1, state.grappleTarget.x, state.grappleTarget.y - 1.0, state.grappleTarget.z);
+        gPos.needsUpdate = true;
+      }
+      state.moveState = 'jump';
+    } else if (state.inBalloon) {
+      // === FLYABLE HOT AIR BALLOON PHYSICS ===
+      sound.updateAtvEngine(false, 0);
+      sound.updateZiplineSound(false, 0);
+      const burnerOn = !!keys['Space'];
+      const descend = !!keys['KeyC'];
+      hotAirBalloon.flame.scale.setScalar(burnerOn ? (1.1 + Math.sin(elapsed * 26) * 0.2) : 0.3);
+      const targetVy = burnerOn ? 6.8 : (descend ? -5.8 : -0.45);
+      hotAirBalloon.velY = THREE.MathUtils.lerp(hotAirBalloon.velY, targetVy, Math.min(1, dt * 3.5));
+      hotAirBalloon.y += hotAirBalloon.velY * dt;
+      const bGround = T.getHeight(hotAirBalloon.x, hotAirBalloon.z);
+      if (hotAirBalloon.y < bGround) { hotAirBalloon.y = bGround; hotAirBalloon.velY = 0; }
+      if (hotAirBalloon.y > bGround + 76) { hotAirBalloon.y = bGround + 76; hotAirBalloon.velY = 0; }
+      const driftSpd = hotAirBalloon.y > bGround + 2.5 ? 7.8 : 0;
+      const bmx = (-Math.sin(state.yaw) * inputForward + Math.cos(state.yaw) * inputRight) * driftSpd;
+      const bmz = (-Math.cos(state.yaw) * inputForward - Math.sin(state.yaw) * inputRight) * driftSpd;
+      const nbx = hotAirBalloon.x + bmx * dt, nbz = hotAirBalloon.z + bmz * dt;
+      if (Math.hypot(nbx, nbz) < T.PLAYABLE_RADIUS - 12) { hotAirBalloon.x = nbx; hotAirBalloon.z = nbz; }
+      hotAirBalloon.mesh.position.set(hotAirBalloon.x, hotAirBalloon.y, hotAirBalloon.z);
+      state.pos.set(hotAirBalloon.x, hotAirBalloon.y + 0.25, hotAirBalloon.z);
+      state.vel.set(0, 0, 0);
+      state.onGround = true;
+      horizSpeed = Math.hypot(bmx, bmz);
+      state.moveState = 'idle';
+    } else if (state.ridingHorseIdx >= 0 && wildHorses[state.ridingHorseIdx]) {
+      // === RIDEABLE WILD HORSE GALLOP & JUMP PHYSICS ===
+      const h = wildHorses[state.ridingHorseIdx];
+      sound.updateAtvEngine(false, 0);
+      sound.updateZiplineSound(false, 0);
+      const gallop = !!(keys['ControlLeft'] || keys['ShiftRight']);
+      const maxHSpd = gallop ? 16.5 : 10.5;
+      if (inputForward > 0) h.speed = Math.min(maxHSpd, h.speed + 16 * dt);
+      else if (inputForward < 0) h.speed = Math.max(-5.0, h.speed - 14 * dt);
+      else h.speed = THREE.MathUtils.lerp(h.speed, 0, Math.min(1, dt * 4.5));
+
+      h.yaw -= inputRight * 2.35 * dt;
+      const hnx = h.x - Math.sin(h.yaw) * h.speed * dt;
+      const hnz = h.z - Math.cos(h.yaw) * h.speed * dt;
+      if (!T.isWater(hnx, hnz, 0.2) && Math.hypot(hnx, hnz) < T.PLAYABLE_RADIUS - 5) {
+        h.x = hnx; h.z = hnz;
+      } else { h.speed *= -0.2; }
+
+      const hGround = getWalkableSurfaceHeight(h.x, h.z, h.y + 0.6);
+      h.velY -= 22.0 * dt;
+      h.y += h.velY * dt;
+      if (h.y <= hGround) { h.y = hGround; h.velY = 0; }
+      h.mesh.position.set(h.x, h.y, h.z);
+      h.mesh.rotation.y = h.yaw;
+      if (Math.abs(h.speed) > 1.2 && h.y <= hGround + 0.15) {
+        h.stepAccum += dt * (gallop ? 4.4 : 2.7);
+        if (h.stepAccum >= 1) { h.stepAccum = 0; sound.playHorseHoof(gallop); }
+      }
+      state.pos.set(h.x, h.y + 1.05, h.z);
+      state.vel.set(0, 0, 0);
+      state.onGround = true;
+      horizSpeed = Math.abs(h.speed);
+      state.moveState = 'idle';
+    } else if (state.zipline) {
       // === RIDEABLE CANOPY ZIPLINE PHYSICS ===
       const zp = state.zipline;
       zp.speed = Math.min(28, zp.speed + 9.5 * dt);
@@ -5927,6 +6691,87 @@ function animate() {
       }
     }
 
+    // Ambient Waterfall scroll, Wild Horse herd roaming, Hot Air Balloon tether, Off-Road Race Checkpoints & Camera HUD!
+    if (!state.grappleTarget) grappleLine.visible = false;
+    if (waterfallMesh && waterfallMesh.material.map) {
+      waterfallMesh.material.map.offset.y = (elapsed * 0.85) % 1;
+    }
+    if (!state.inBalloon) {
+      const bG = T.getHeight(hotAirBalloon.x, hotAirBalloon.z);
+      if (hotAirBalloon.y > bG + 0.1) hotAirBalloon.y = Math.max(bG, hotAirBalloon.y - 3.5 * dt);
+      hotAirBalloon.mesh.position.set(hotAirBalloon.x, hotAirBalloon.y + Math.sin(elapsed * 1.4) * 0.12, hotAirBalloon.z);
+      hotAirBalloon.flame.scale.setScalar(0.32 + Math.sin(elapsed * 8) * 0.06);
+    }
+    // Animate all 3 Wild Horses (roaming peacefully when unmounted + galloping leg animation!)
+    for (let i = 0; i < wildHorses.length; i++) {
+      const h = wildHorses[i];
+      if (i !== state.ridingHorseIdx) {
+        h.wanderTimer -= dt;
+        const dx = h.targetX - h.x, dz = h.targetZ - h.z;
+        if (Math.hypot(dx, dz) < 2.2 || h.wanderTimer <= 0) {
+          h.wanderTimer = 4 + Math.random() * 5;
+          const a = Math.random() * Math.PI * 2;
+          const tx = THREE.MathUtils.clamp(h.x + Math.cos(a) * 18, -140, 140);
+          const tz = THREE.MathUtils.clamp(h.z + Math.sin(a) * 18, -140, 140);
+          if (!T.isWater(tx, tz, 1.0)) { h.targetX = tx; h.targetZ = tz; }
+          h.speed = 0;
+        } else {
+          const desired = Math.atan2(-dx, -dz);
+          h.yaw += Math.atan2(Math.sin(desired - h.yaw), Math.cos(desired - h.yaw)) * Math.min(1, dt * 3.5);
+          h.speed = 2.6;
+          const nx = h.x - Math.sin(h.yaw) * h.speed * dt;
+          const nz = h.z - Math.cos(h.yaw) * h.speed * dt;
+          if (!T.isWater(nx, nz, 0.8)) { h.x = nx; h.z = nz; }
+        }
+        h.y = T.getHeight(h.x, h.z);
+        h.mesh.position.set(h.x, h.y, h.z);
+        h.mesh.rotation.y = h.yaw;
+      }
+      const spdAbs = Math.abs(h.speed || 0);
+      h.animPhase += dt * (spdAbs > 8 ? 14 : (spdAbs > 0.5 ? 8 : 2));
+      const sw = spdAbs > 0.5 ? Math.sin(h.animPhase) * (spdAbs > 8 ? 0.72 : 0.42) : 0;
+      h.legs[0].rotation.x = sw; h.legs[1].rotation.x = -sw;
+      h.legs[2].rotation.x = -sw; h.legs[3].rotation.x = sw;
+      h.tail.rotation.z = Math.sin(elapsed * 4 + i) * 0.16;
+    }
+
+    // Off-Road ATV / Horse Race Track Checkpoint Detection + Live Stopwatch HUD!
+    const raceHudEl = document.getElementById('race-hud');
+    const raceTimerEl = document.getElementById('race-timer');
+    const raceCpEl = document.getElementById('race-cp');
+    const activeCp = RACE_CHECKPOINTS[state.raceNextCp % RACE_CHECKPOINTS.length];
+    if (activeCp && Math.hypot(state.pos.x - activeCp.x, state.pos.z - activeCp.z) <= 6.2) {
+      if (!state.raceActive && state.raceNextCp === 0) {
+        state.raceActive = true;
+        state.raceStartMs = performance.now();
+        state.raceNextCp = 1;
+        sound.playCheckpointChime(false);
+        showScorePopup('🏁 OFF-ROAD RACE STARTED! Follow Yellow Rings on Radar (1/6)');
+      } else if (state.raceActive) {
+        if (state.raceNextCp === RACE_CHECKPOINTS.length) {
+          const lapSec = (performance.now() - state.raceStartMs) / 1000;
+          state.raceActive = false;
+          state.raceNextCp = 0;
+          socket.emit('raceComplete', { time: lapSec });
+        } else {
+          state.raceNextCp++;
+          sound.playCheckpointChime(false);
+          showScorePopup(`🏁 CHECKPOINT ${state.raceNextCp}/${RACE_CHECKPOINTS.length}!`);
+        }
+      }
+    }
+    if (raceHudEl) {
+      raceHudEl.classList.toggle('hidden', !state.raceActive);
+      if (state.raceActive && raceTimerEl && raceCpEl) {
+        raceTimerEl.textContent = `${((performance.now() - state.raceStartMs) / 1000).toFixed(1)}s`;
+        raceCpEl.textContent = `${state.raceNextCp}/${RACE_CHECKPOINTS.length}`;
+      }
+    }
+
+    // DSLR Camera Viewfinder Overlay when holding Slot 8 Camera
+    const camOv = document.getElementById('camera-overlay');
+    if (camOv) camOv.classList.toggle('hidden', state.weapon !== 'camera' || state.cameraMode !== 'fp' || !!state.drivingAtvId);
+
     // Ambient Geyser Steam Puffs, Idle Rowboat Bobbing, Glider Wing, Hunting Dog, Clay Skeets, Chests & Sky Fireworks!
     gliderMesh.visible = !!state.gliding;
     if (state.gliding) {
@@ -6130,13 +6975,17 @@ function animate() {
       }
     }
 
-    // Universal Context Interact Prompt (Glider / ATV / Boat / Zipline / Chest / Skeet / Campfire / Supply Drop)
+    // Universal Context Interact Prompt (Balloon / Horse / Glider / ATV / Boat / Zipline / Chest / Skeet / Campfire / Supply Drop)
     let interactText = '';
-    if (state.gliding) interactText = '🪂 HANG GLIDING • Steer with Mouse • [Space] Fold Glider';
+    if (state.inBalloon) interactText = `🎈 ALTITUDE ${Math.round(hotAirBalloon.y - T.getHeight(hotAirBalloon.x, hotAirBalloon.z))}m • Hold [Space] Burner • [C] Descend • [E] Jump Out`;
+    else if (state.ridingHorseIdx >= 0) interactText = `🐴 RIDING ${wildHorses[state.ridingHorseIdx].name.toUpperCase()} • [WASD] Gallop • [Space] Jump • [E] Dismount`;
+    else if (state.gliding) interactText = '🪂 HANG GLIDING • Steer with Mouse • [Space] Fold Glider';
     else if (state.zipline) interactText = '⚡ Press [E] to Drop Off Zipline';
     else if (state.inBoat) interactText = '🚣 [WASD] Paddle Rowboat • Equip [6] Rod to Fish • [E] Exit to Dock';
-    else if (state.drivingAtvId) interactText = `🏍 ${Math.round(Math.abs(state.atvSpeed) * 2.2)} MPH • [WASD] Drive • Hit Yellow Ramps for Stunts! • [E] Dismount`;
+    else if (state.drivingAtvId) interactText = `🏍 ${Math.round(Math.abs(state.atvSpeed) * 2.2)} MPH • [WASD] Drive • Hit Yellow Ramps or Start Race! • [E] Dismount`;
     else {
+      const nearBalloon = Math.hypot(state.pos.x - hotAirBalloon.x, state.pos.z - hotAirBalloon.z) <= 4.2 && Math.abs(state.pos.y - hotAirBalloon.y) <= 3.5;
+      const nearHorse = wildHorses.find(h => Math.hypot(state.pos.x - h.x, state.pos.z - h.z) <= 4.4);
       const nearAtv = findNearbyAtv(5.4);
       const nearBoat = Math.hypot(state.pos.x - pondBoat.x, state.pos.z - pondBoat.z) <= 5.5;
       const nearZip = findNearbyZipline();
@@ -6146,13 +6995,15 @@ function animate() {
       const nearCrate = !!(supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2);
       const cf = worldObjects.campfire;
       const nearFire = Math.hypot(state.pos.x - cf.x, state.pos.z - cf.z) <= 4.8 || Math.hypot(state.pos.x - cabinInfo.x, state.pos.z - cabinInfo.z) <= 5.2;
-      if (nearAtv) interactText = `🏍 Press [E] to Drive ${nearAtv.data.name}`;
+      if (nearBalloon) interactText = '🎈 Press [E] to Board Hot Air Balloon!';
+      else if (nearHorse) interactText = `🐴 Press [E] to Mount ${nearHorse.name}!`;
+      else if (nearAtv) interactText = `🏍 Press [E] to Drive ${nearAtv.data.name}`;
       else if (nearBoat) interactText = '🚣 Press [E] to Paddle Emerald Pond Rowboat!';
       else if (nearZip) interactText = `⚡ Press [E] to Ride ${nearZip.name}`;
       else if (nearChest) interactText = '💰 Press [E] to Open Golden Treasure Chest! (+200 pts, +100 Wood)';
       else if (nearSkeet) interactText = '🟠 Press [E] to Launch 3 Flying Clay Skeets! (Grab [2] Shotgun!)';
       else if (nearCrate) interactText = '📦 Press [E] to Loot Supply Drop! (+300 pts, +150 Wood, Traps & Medkits)';
-      else if (nearFire) interactText = '🔥 Press [E] to Roast Campfire Snack (+35 HP & Full Stamina)';
+      else if (nearFire) interactText = '🔥 Press [E] to Roast Snack (+35 HP) • Press [Y] for Campfire Guitar!';
       else if (!state.onGround && state.pos.y > getWalkableSurfaceHeight(state.pos.x, state.pos.z, state.pos.y) + 2.0) {
         interactText = '🪂 Press [Space] to Deploy Hang Glider!';
       }

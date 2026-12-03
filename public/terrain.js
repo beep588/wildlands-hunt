@@ -15,14 +15,39 @@
   const POND_RADIUS = 30;
   const CAMP_CENTER = { x: 0, z: 0 };
 
-  // 5 Distinct Named Locations across the open world
-  const LOCATIONS = [
-    { id: 'camp', name: "Hunter's Camp", short: 'Camp', x: 0, z: 0, radius: 26, color: '#f59e0b' },
-    { id: 'pond', name: 'Emerald Pond & Dock', short: 'Dock', x: 28, z: -32, radius: 42, color: '#38bdf8' },
-    { id: 'cabin', name: 'Timber Creek Cabin', short: 'Cabin', x: -78, z: -68, radius: 30, color: '#fb923c' },
-    { id: 'peak', name: 'Eagle Peak Lookout', short: 'Peak', x: 96, z: 80, radius: 32, color: '#a78bfa' },
-    { id: 'ruins', name: 'Whispering Stone Ruins', short: 'Ruins', x: -90, z: 74, radius: 30, color: '#34d399' }
-  ];
+  let activeMap = 'pine'; // 'pine' | 'rocky'
+
+  const MAP_LOCATIONS = {
+    pine: [
+      { id: 'camp', name: "Hunter's Camp", short: 'Camp', x: 0, z: 0, radius: 26, color: '#f59e0b' },
+      { id: 'pond', name: 'Emerald Pond & Dock', short: 'Dock', x: 28, z: -32, radius: 42, color: '#38bdf8' },
+      { id: 'cabin', name: 'Timber Creek Cabin', short: 'Cabin', x: -78, z: -68, radius: 30, color: '#fb923c' },
+      { id: 'peak', name: 'Eagle Peak Lookout', short: 'Peak', x: 96, z: 80, radius: 32, color: '#a78bfa' },
+      { id: 'ruins', name: 'Whispering Stone Ruins', short: 'Ruins', x: -90, z: 74, radius: 30, color: '#34d399' },
+      { id: 'cave', name: 'Waterfall Crystal Cave', short: 'Cave', x: -48, z: 38, radius: 22, color: '#22d3ee' }
+    ],
+    rocky: [
+      { id: 'camp', name: 'Rocky Basecamp', short: 'Base', x: 0, z: 0, radius: 26, color: '#f59e0b' },
+      { id: 'pond', name: 'Glacial Alpine Lake', short: 'Lake', x: 28, z: -32, radius: 42, color: '#38bdf8' },
+      { id: 'cabin', name: 'Timberline Lodge', short: 'Lodge', x: -78, z: -68, radius: 30, color: '#fb923c' },
+      { id: 'peak', name: 'Granite Summit Crag', short: 'Summit', x: 96, z: 80, radius: 34, color: '#e2e8f0' },
+      { id: 'ruins', name: 'Bighorn Stone Pass', short: 'Pass', x: -90, z: 74, radius: 30, color: '#34d399' },
+      { id: 'cave', name: 'Crystal Falls Cavern', short: 'Cave', x: -48, z: 38, radius: 22, color: '#22d3ee' }
+    ]
+  };
+  const LOCATIONS = MAP_LOCATIONS.pine;
+
+  function setMap(mapId) {
+    activeMap = mapId === 'rocky' ? 'rocky' : 'pine';
+    const src = MAP_LOCATIONS[activeMap];
+    LOCATIONS.length = 0;
+    for (let i = 0; i < src.length; i++) LOCATIONS.push(src[i]);
+    return activeMap;
+  }
+
+  function getMap() {
+    return activeMap;
+  }
 
   // Deterministic PRNG (Mulberry32)
   function mulberry32(seed) {
@@ -92,18 +117,40 @@
   }
 
   function getHeight(x, z) {
-    const largeHills = fbm(x * 0.0085 + 11.3, z * 0.0085 - 7.1) * 14.5;
-    const medBumps = fbm(x * 0.028 - 4.7, z * 0.028 + 19.2) * 3.1;
-    const fineDetail = valueNoise2D(x * 0.085, z * 0.085) * 0.42;
+    let h;
+    if (activeMap === 'rocky') {
+      // Dramatic Rocky Mountain Peaks: sharp ridged granite peaks, alpine passes & towering snow crags!
+      const ridge1 = (1 - Math.abs(fbm(x * 0.0095 + 5.2, z * 0.0095 - 12.4))) * 24.5;
+      const ridge2 = (1 - Math.abs(fbm(x * 0.022 - 9.1, z * 0.022 + 7.7))) * 8.2;
+      const crag = valueNoise2D(x * 0.068, z * 0.068) * 1.15;
+      h = ridge1 + ridge2 + crag - 6.8;
 
-    let h = largeHills + medBumps + fineDetail + 1.8;
+      // Extra towering mountain spires around the outer alpine massif
+      const distFromOrigin = Math.hypot(x, z);
+      if (distFromOrigin > 130) {
+        const rimT = clamp((distFromOrigin - 130) / 76, 0, 1);
+        const spire = 0.8 + 0.55 * (1 - Math.abs(valueNoise2D(x * 0.032, z * 0.032)));
+        h += rimT * rimT * 46.0 * spire;
+      }
+      // Twin Rocky Summit Peaks (North-West & South-East)
+      const nwPeak = Math.hypot(x - (-115), z - (-12));
+      if (nwPeak < 52) h += smoothstep(1 - nwPeak / 52) * 19.5;
+      const sePeak = Math.hypot(x - 108, z - (-42));
+      if (sePeak < 48) h += smoothstep(1 - sePeak / 48) * 18.0;
+    } else {
+      const largeHills = fbm(x * 0.0085 + 11.3, z * 0.0085 - 7.1) * 14.5;
+      const medBumps = fbm(x * 0.028 - 4.7, z * 0.028 + 19.2) * 3.1;
+      const fineDetail = valueNoise2D(x * 0.085, z * 0.085) * 0.42;
 
-    // Outer mountain valley rim
-    const distFromOrigin = Math.hypot(x, z);
-    if (distFromOrigin > 155) {
-      const rimT = clamp((distFromOrigin - 155) / 62, 0, 1);
-      const ridgeNoise = 0.75 + 0.45 * valueNoise2D(x * 0.035, z * 0.035);
-      h += rimT * rimT * 28.0 * ridgeNoise;
+      h = largeHills + medBumps + fineDetail + 1.8;
+
+      // Outer mountain valley rim
+      const distFromOrigin = Math.hypot(x, z);
+      if (distFromOrigin > 155) {
+        const rimT = clamp((distFromOrigin - 155) / 62, 0, 1);
+        const ridgeNoise = 0.75 + 0.45 * valueNoise2D(x * 0.035, z * 0.035);
+        h += rimT * rimT * 28.0 * ridgeNoise;
+      }
     }
 
     // 1. Spawn Camp clearing
@@ -117,24 +164,31 @@
     const cabinDist = Math.hypot(x - (-78), z - (-68));
     if (cabinDist < 22) {
       const t = smoothstep(clamp((cabinDist - 8) / 14, 0, 1));
-      h = lerp(5.4, h, t);
+      h = lerp(activeMap === 'rocky' ? 9.8 : 5.4, h, t);
     }
 
-    // 3. Eagle Peak Lookout (elevated dramatic hilltop plateau!)
+    // 3. Eagle Peak / Granite Summit Crag (elevated dramatic hilltop plateau!)
     const peakDist = Math.hypot(x - 96, z - 80);
     if (peakDist < 34) {
       const t = smoothstep(clamp((peakDist - 10) / 24, 0, 1));
-      h = lerp(18.5, h, t);
+      h = lerp(activeMap === 'rocky' ? 27.5 : 18.5, h, t);
     }
 
     // 4. Whispering Stone Ruins clearing
     const ruinsDist = Math.hypot(x - (-90), z - 74);
     if (ruinsDist < 24) {
       const t = smoothstep(clamp((ruinsDist - 11) / 13, 0, 1));
-      h = lerp(4.2, h, t);
+      h = lerp(activeMap === 'rocky' ? 8.2 : 4.2, h, t);
     }
 
-    // 5. Carve natural pond basin
+    // 4B. Hidden Waterfall Crystal Cave flat basin at (-48, 38)
+    const caveDist = Math.hypot(x - (-48), z - 38);
+    if (caveDist < 17) {
+      const t = smoothstep(clamp((caveDist - 7) / 10, 0, 1));
+      h = lerp(4.0, h, t);
+    }
+
+    // 5. Carve natural pond / glacial lake basin
     const pond = getPondFactor(x, z);
     if (pond.ratio < 1.55) {
       const basinT = smoothstep(clamp((pond.ratio - 0.55) / 1.0, 0, 1));
@@ -199,6 +253,7 @@
     const cabin = { x: -78, z: -68, y: getHeight(-78, -68), rotY: 0.55, radius: 6.5 };
     const peak = { x: 96, z: 80, y: getHeight(96, 80), radius: 5.5 };
     const ruins = { x: -90, z: 74, y: getHeight(-90, 74), radius: 11.5 };
+    const cave = { x: -48, z: 38, y: getHeight(-48, 38), radius: 12.0 };
 
     const nearLandmark = (x, z, pad) => {
       if (Math.hypot(x - CAMP_CENTER.x, z - CAMP_CENTER.z) < 16 + pad) return true;
@@ -212,6 +267,7 @@
       if (Math.hypot(x - cabin.x, z - cabin.z) < 14 + pad) return true;
       if (Math.hypot(x - peak.x, z - peak.z) < 13 + pad) return true;
       if (Math.hypot(x - ruins.x, z - ruins.z) < 15 + pad) return true;
+      if (Math.hypot(x - cave.x, z - cave.z) < 15 + pad) return true;
       return false;
     };
 
@@ -292,7 +348,7 @@
       }
     }
 
-    return { trees, rocks, bushes, reeds, tower, huntingTowers, treehouses, campfire, dock, cabin, peak, ruins };
+    return { trees, rocks, bushes, reeds, tower, huntingTowers, treehouses, campfire, dock, cabin, peak, ruins, cave };
   }
 
   return {
@@ -304,6 +360,8 @@
     POND_RADIUS,
     CAMP_CENTER,
     LOCATIONS,
+    setMap,
+    getMap,
     mulberry32,
     valueNoise2D,
     getHeight,

@@ -16,6 +16,16 @@
 <body>
   <div id="game-container"></div>
   <div id="damage-vignette"></div>
+  <div id="thermal-overlay" class="hidden">
+    <div class="thermal-tag">◉ THERMAL NIGHT-VISION [N]</div>
+  </div>
+  <div id="camera-overlay" class="hidden">
+    <div class="cam-frame">
+      <div class="cam-hud-top"><span>● WILDLIFE DSLR</span><span>ISO 400 • L-SHIFT ZOOM • LMB SNAP</span></div>
+      <div class="cam-reticle"></div>
+    </div>
+  </div>
+  <div id="camera-flash"></div>
 
   <!-- Predator Claw Slash Overlay -->
   <div id="claw-overlay">
@@ -91,6 +101,7 @@
           <span id="location-label">Hunter's Camp</span>
         </div>
         <div id="pvp-zone-pill" class="safe" style="cursor:pointer" title="Click or press P to toggle Safe Mode (Protected from everything)">🛡 SAFE CAMP [P]</div>
+        <div id="map-switch-pill" class="map-pill" title="Click or press M to travel between Pine Valley & Rocky Mountain Peaks">🌲 Pine Valley [M]</div>
         <div id="time-box">
           <span id="time-icon">☀</span>
           <span id="time-label">14:00</span>
@@ -111,6 +122,8 @@
         <span id="event-title">FISHING FRENZY — 2x Points!</span>
         <span id="event-timer">45s</span>
       </div>
+
+      <div id="race-hud" class="hidden">🏁 RACE LAP: <b id="race-timer">0.0s</b> • CP <b id="race-cp">0/6</b></div>
 
       <div id="embed-hint" class="hidden">
         Embed Mode: Drag mouse or Arrow Keys to look • <a id="popout-link" href="#" target="_blank" rel="noopener">Open Fullscreen ↗</a>
@@ -195,6 +208,7 @@
         <div class="w-slot" data-weapon="repeater"><kbd>5</kbd>Carb</div>
         <div class="w-slot fish-slot" data-weapon="fishing_rod"><kbd>6</kbd>Rod</div>
         <div class="w-slot build-slot" data-weapon="hammer"><kbd>7</kbd>Build</div>
+        <div class="w-slot cam-slot" data-weapon="camera"><kbd>8</kbd>Cam</div>
       </div>
 
       <div class="status-row">
@@ -233,11 +247,12 @@
       </div>
 
       <div class="controls-strip">
-        <span><b>L-Shift</b> Scope</span>
+        <span><b>M</b> Rocky Mtn</span>
+        <span><b>N</b> Thermal</span>
+        <span><b>K</b> Grapple</span>
+        <span><b>Y</b> Guitar</span>
+        <span><b>8</b> Photo</span>
         <span><b>P</b> Safe</span>
-        <span><b>U</b> Dog</span>
-        <span><b>J</b> Firework</span>
-        <span><b>Space</b> Glider</span>
       </div>
     </section>
   </div>

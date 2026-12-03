@@ -76,6 +76,7 @@ function persistPlayerProgress(player) {
   if (!rec) return;
   rec.score = Math.max(rec.score || 0, player.score || 0);
   rec.wood = Math.round(player.wood || 0);
+  if (Array.isArray(player.trophies)) rec.trophies = [...player.trophies];
   scheduleSaveUsers();
 }
 
@@ -152,7 +153,9 @@ app.get('/healthz', (req, res) => res.status(200).send('ok'));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three', 'build')));
 
-const worldObjects = terrain.generateWorldObjects();
+let currentMap = 'pine'; // 'pine' | 'rocky'
+let worldObjects = terrain.generateWorldObjects();
+let fastestLap = null; // { name, time }
 
 // Population targets across all 8 wildlife species
 const CAPS = {
@@ -428,14 +431,15 @@ function initWildlife() {
     });
   });
 
-  // Spawn 6 Hidden Golden Wilderness Treasure Chests!
+  // Spawn 7 Hidden Golden Wilderness Treasure Chests (including inside the Waterfall Crystal Cave!)
   const chestSpots = [
     { id: 'ch1', x: -12, z: -24 },   // Pine hollow north of camp
     { id: 'ch2', x: 56, z: -44 },    // Far Emerald Pond shore
     { id: 'ch3', x: -84, z: -76 },   // Behind Timber Creek Cabin
     { id: 'ch4', x: 102, z: 86 },    // Eagle Peak cliff nook
     { id: 'ch5', x: -92, z: 72 },    // Inside Whispering Stone Ruins
-    { id: 'ch6', x: -30, z: -90 }    // Under Pine Canopy Treehouse
+    { id: 'ch6', x: -30, z: -90 },   // Under Pine Canopy Treehouse
+    { id: 'ch7', x: -48, z: 41 }     // Deep inside the Hidden Waterfall Crystal Cave!
   ];
   chestSpots.forEach(c => {
     chests.set(c.id, {
@@ -1127,6 +1131,11 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
 
     player.score += points;
     player.wood = Math.min(2000, (player.wood || 0) + 30);
+    const trophyKey = hitAnimal.isGolden ? 'golden_stag' : (['bear', 'moose', 'wolf', 'deer'].includes(sp) ? sp : null);
+    if (trophyKey && Array.isArray(player.trophies) && !player.trophies.includes(trophyKey)) {
+      player.trophies.push(trophyKey);
+      socket.emit('trophyUnlocked', { key: trophyKey, trophies: player.trophies });
+    }
     persistPlayerProgress(player);
     socket.emit('woodUpdate', { wood: player.wood });
 
@@ -1200,14 +1209,18 @@ io.on('connection', (socket) => {
       x: spawn.x, y: spawn.y, z: spawn.z,
       yaw: Math.atan2(terrain.POND_CENTER.x - spawn.x, terrain.POND_CENTER.z - spawn.z),
       pitch: 0, state: 'idle', aiming: false, crouching: false,
-      weapon: 'rifle', hp: 100, medkits: 2, traps: 3, safeMode: false, wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
+      weapon: 'rifle', hp: 100, medkits: 2, traps: 3, safeMode: false, trophies: Array.isArray(userRec.trophies) ? [...userRec.trophies] : [],
+      wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
       pvpKills: 0, deaths: 0, spawnShieldUntil: Date.now() + 4000,
-      lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0, lastTargetAt: 0, lastFireworkAt: 0, lastStuntAt: 0, lastRoastAt: 0
+      lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0, lastTargetAt: 0, lastFireworkAt: 0, lastStuntAt: 0, lastRoastAt: 0, lastPhotoAt: 0, lastEmoteAt: 0
     };
     players.set(socket.id, player);
 
     socket.emit('worldInit', {
       selfId: socket.id,
+      mapId: currentMap,
+      fastestLap,
+      trophies: player.trophies,
       self: serializePlayer(player),
       players: Array.from(players.values()).map(serializePlayer),
       animals: Array.from(animals.values()).map(serializeAnimalFull),
@@ -1249,7 +1262,7 @@ io.on('connection', (socket) => {
     player.state = ['idle', 'walk', 'run', 'jump'].includes(data.state) ? data.state : 'idle';
     player.aiming = !!data.aiming;
     player.crouching = !!data.crouching;
-    if (['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer'].includes(data.weapon)) {
+    if (['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer', 'camera'].includes(data.weapon)) {
       player.weapon = data.weapon;
     }
   });
@@ -1318,6 +1331,11 @@ io.on('connection', (socket) => {
       }
       player.score += points;
       player.wood = Math.min(2000, (player.wood || 0) + 20);
+      if (fish.rarity === 'legendary' && Array.isArray(player.trophies) && !player.trophies.includes('golden_koi')) {
+        player.trophies.push('golden_koi');
+        socket.emit('trophyUnlocked', { key: 'golden_koi', trophies: player.trophies });
+        persistPlayerProgress(player);
+      }
       socket.emit('woodUpdate', { wood: player.wood });
 
       io.emit('fishCaught', {
@@ -1871,6 +1889,83 @@ io.on('connection', (socket) => {
     persistPlayerProgress(player);
     socket.emit('skeetConfirmed', { points: pts, sweep });
     io.emit('leaderboard', getLeaderboard());
+  });
+
+  // === ROCKY MOUNTAIN MAP SWITCH, PHOTO CAMERA, RACE TRACK & EMOTES ===
+  socket.on('switchMap', (data) => {
+    const player = players.get(socket.id);
+    if (!player) return;
+    const nextMap = (data && data.mapId === 'rocky') ? 'rocky' : ((data && data.mapId === 'pine') ? 'pine' : (currentMap === 'pine' ? 'rocky' : 'pine'));
+    if (nextMap === currentMap) return;
+    currentMap = terrain.setMap(nextMap);
+    worldObjects = terrain.generateWorldObjects();
+    // Snap all entities smoothly onto new terrain heights & move players to Basecamp
+    for (const a of animals.values()) {
+      if (a.species !== 'eagle') a.y = terrain.getHeight(a.x, a.z);
+    }
+    for (const v of vehicles.values()) {
+      v.driverId = null; v.speed = 0; v.steer = 0;
+      v.y = terrain.getHeight(v.x, v.z);
+    }
+    for (const b of barrels.values()) b.y = terrain.getHeight(b.x, b.z);
+    for (const c of chests.values()) c.y = terrain.getHeight(c.x, c.z);
+    for (const t of traps.values()) t.y = terrain.getHeight(t.x, t.z);
+    for (const p of players.values()) {
+      const sp = getPlayerSpawnPoint();
+      p.x = sp.x; p.y = sp.y; p.z = sp.z;
+    }
+    io.emit('mapChanged', {
+      mapId: currentMap,
+      vehicles: Array.from(vehicles.values()),
+      barrels: Array.from(barrels.values()),
+      chests: Array.from(chests.values()),
+      players: Array.from(players.values()).map(serializePlayer)
+    });
+    broadcastChat({
+      id: `map_${Date.now()}`, system: true, name: 'EXPEDITION', color: '#38bdf8',
+      text: `${player.name} traveled to ${currentMap === 'rocky' ? '⛰ Rocky Mountain Peaks' : '🌲 Pine Valley'}!`,
+      timestamp: Date.now()
+    });
+  });
+
+  socket.on('takePhoto', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+    const now = Date.now();
+    if (now - (player.lastPhotoAt || 0) < 1800) return;
+    player.lastPhotoAt = now;
+    const subject = sanitizeText(data.subject || 'Wildlands Scenery', 28);
+    const isGolden = !!data.isGolden;
+    const dist = clamp(Math.round(Number(data.distance) || 25), 2, 180);
+    const bonus = isGolden ? 350 : (data.isAnimal ? (dist < 25 ? 140 : 90) : 35);
+    player.score += bonus;
+    persistPlayerProgress(player);
+    socket.emit('photoScored', { subject, distance: dist, points: bonus, isGolden });
+    io.emit('leaderboard', getLeaderboard());
+  });
+
+  socket.on('raceComplete', (data) => {
+    const player = players.get(socket.id);
+    if (!player || !data) return;
+    const lapTime = Number(data.time);
+    if (!Number.isFinite(lapTime) || lapTime < 10 || lapTime > 600) return;
+    const isRecord = !fastestLap || lapTime < fastestLap.time;
+    if (isRecord) fastestLap = { name: player.name, time: +lapTime.toFixed(2) };
+    const pts = isRecord ? 450 : 300;
+    player.score += pts;
+    persistPlayerProgress(player);
+    io.emit('raceFinished', { racerId: player.id, racerName: player.name, time: +lapTime.toFixed(2), points: pts, isRecord, fastestLap });
+    io.emit('leaderboard', getLeaderboard());
+  });
+
+  socket.on('playerEmote', (data) => {
+    const player = players.get(socket.id);
+    if (!player) return;
+    const now = Date.now();
+    if (now - (player.lastEmoteAt || 0) < 2200) return;
+    player.lastEmoteAt = now;
+    const kind = (data && data.kind === 'guitar') ? 'guitar' : 'wave';
+    io.emit('emotePlayed', { id: player.id, name: player.name, color: player.color, kind, x: player.x, y: player.y, z: player.z });
   });
 
   socket.on('chatMessage', (data) => {
