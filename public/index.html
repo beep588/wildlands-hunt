@@ -106,9 +106,9 @@
           <span id="time-icon">☀</span>
           <span id="time-label">14:00</span>
         </div>
-        <div id="players-online-box">
+        <div id="players-online-box" class="server-pill" style="cursor:pointer" title="Click or press L to browse & switch between 20 servers (1,000 player capacity)">
           <span class="dot-online"></span>
-          <span id="online-count">1 Hunter</span>
+          <span id="online-count">NA-East #1 • 1/50 [L]</span>
         </div>
         <div id="wood-box" title="Press E near pine trees to chop more timber">
           <span>🪵</span>
@@ -251,10 +251,10 @@
 
       <div class="controls-strip">
         <span><b>O</b> Shop</span>
+        <span><b>L</b> Servers</span>
         <span><b>M</b> Rocky Mtn</span>
         <span><b>N</b> Thermal</span>
         <span><b>K</b> Grapple</span>
-        <span><b>8</b> Photo</span>
         <span><b>P</b> Safe</span>
       </div>
     </section>
@@ -275,6 +275,32 @@
       </div>
       <div id="shop-msg" class="shop-msg hidden"></div>
       <div id="shop-grid" class="shop-grid"></div>
+    </div>
+  </div>
+
+  <!-- Multi-Server Fleet Browser Modal ([L] key or Top Bar Server Pill) -->
+  <div id="server-modal" class="hidden">
+    <div class="shop-card glass-panel server-card">
+      <div class="shop-header">
+        <div>
+          <h2>🌐 WILDLANDS MULTI-SERVER FLEET</h2>
+          <p class="shop-sub">20+ sharded servers supporting 1,000+ concurrent hunters — your coins, traps, upgrades &amp; outfits carry across every server!</p>
+        </div>
+        <div class="shop-wallet">
+          <span class="server-fleet-badge" id="server-fleet-badge">0 / 1,000 Online</span>
+          <button id="server-refresh-btn" class="srv-btn-sec" type="button">↻ Refresh</button>
+          <button id="server-close-btn" type="button">✕ Close [L]</button>
+        </div>
+      </div>
+      <div id="server-regions" class="server-regions">
+        <button type="button" class="srv-tab active" data-region="All">All (20+)</button>
+        <button type="button" class="srv-tab" data-region="NA-East">NA-East</button>
+        <button type="button" class="srv-tab" data-region="NA-West">NA-West</button>
+        <button type="button" class="srv-tab" data-region="Europe">Europe</button>
+        <button type="button" class="srv-tab" data-region="Asia">Asia</button>
+        <button type="button" class="srv-tab" data-region="Peaceful">🛡 Peaceful</button>
+      </div>
+      <div id="server-grid" class="server-grid"></div>
     </div>
   </div>
 
@@ -350,6 +376,14 @@
           <label for="sens-slider">Mouse Sensitivity: <span id="sens-val">1.0x</span></label>
           <input id="sens-slider" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
         </div>
+      </div>
+
+      <div class="lobby-server-bar">
+        <div class="lobby-server-info">
+          <span class="dot-online"></span>
+          <span id="lobby-server-label">Auto-Best Server • 20 Servers (1,000 Capacity)</span>
+        </div>
+        <button id="lobby-servers-btn" type="button" class="srv-btn-sec">🌐 Browse Servers</button>
       </div>
 
       <button id="play-btn" type="button" class="primary-btn hidden">Enter the Forest</button>

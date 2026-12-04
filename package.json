@@ -4,7 +4,9 @@
   "description": "3D open-world multiplayer hunting game built with Three.js, Node.js, and Socket.io",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "start:cluster": "node cluster.js",
+    "test:1000": "node scripts/load-test.js"
   },
   "engines": {
     "node": ">=18.0.0"

@@ -1,10 +1,13 @@
 (function (root, factory) {
+  const sharedGrids = {};
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    const inst = factory(sharedGrids);
+    inst.createInstance = (mapId) => { const t = factory(sharedGrids); if (mapId) t.setMap(mapId); return t; };
+    module.exports = inst;
   } else {
-    root.WorldTerrain = factory();
+    root.WorldTerrain = factory(sharedGrids);
   }
-}(typeof self !== 'undefined' ? self : this, function () {
+}(typeof self !== 'undefined' ? self : this, function (SHARED_HEIGHT_GRIDS) {
   'use strict';
 
   const WORLD_SIZE = 880;
@@ -116,7 +119,10 @@
     return { dist, effRadius, ratio: dist / effRadius };
   }
 
-  function getHeight(x, z) {
+  const GRID_N = 221;
+  const GRID_STEP = WORLD_SIZE / (GRID_N - 1);
+
+  function computeHeightExact(x, z) {
     let h;
     if (activeMap === 'rocky') {
       // Dramatic Rocky Mountain Peaks: sharp ridged granite peaks, wide alpine passes & towering snow crags!
@@ -197,6 +203,40 @@
     }
 
     return h;
+  }
+
+  function ensureHeightGrid(mapKey) {
+    let grid = SHARED_HEIGHT_GRIDS[mapKey];
+    if (grid) return grid;
+    grid = new Float32Array(GRID_N * GRID_N);
+    const prev = activeMap;
+    activeMap = mapKey;
+    for (let iz = 0; iz < GRID_N; iz++) {
+      const wz = -HALF_WORLD + iz * GRID_STEP;
+      const row = iz * GRID_N;
+      for (let ix = 0; ix < GRID_N; ix++) {
+        const wx = -HALF_WORLD + ix * GRID_STEP;
+        grid[row + ix] = computeHeightExact(wx, wz);
+      }
+    }
+    activeMap = prev;
+    SHARED_HEIGHT_GRIDS[mapKey] = grid;
+    return grid;
+  }
+
+  function getHeight(x, z) {
+    const grid = ensureHeightGrid(activeMap);
+    const gx = clamp((x + HALF_WORLD) / GRID_STEP, 0, GRID_N - 1.0001);
+    const gz = clamp((z + HALF_WORLD) / GRID_STEP, 0, GRID_N - 1.0001);
+    const ix = gx | 0;
+    const iz = gz | 0;
+    const fx = gx - ix;
+    const fz = gz - iz;
+    const row0 = iz * GRID_N + ix;
+    const row1 = row0 + GRID_N;
+    const h0 = grid[row0] + (grid[row0 + 1] - grid[row0]) * fx;
+    const h1 = grid[row1] + (grid[row1 + 1] - grid[row1]) * fx;
+    return h0 + (h1 - h0) * fz;
   }
 
   function isWater(x, z, margin) {

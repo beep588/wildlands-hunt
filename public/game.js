@@ -4263,6 +4263,134 @@ function toggleShopModal(forceOpen) {
 if (shopBtnEl) shopBtnEl.addEventListener('click', () => toggleShopModal(true));
 if (shopCloseBtnEl) shopCloseBtnEl.addEventListener('click', () => toggleShopModal(false));
 
+// === MULTI-SERVER FLEET BROWSER (20+ Sharded Servers • 1,000+ Capacity) ===
+const serverModalEl = document.getElementById('server-modal');
+const serverGridEl = document.getElementById('server-grid');
+const serverFleetBadgeEl = document.getElementById('server-fleet-badge');
+const serverRefreshBtn = document.getElementById('server-refresh-btn');
+const serverCloseBtn = document.getElementById('server-close-btn');
+const serverRegionsEl = document.getElementById('server-regions');
+const lobbyServerLabelEl = document.getElementById('lobby-server-label');
+const lobbyServersBtn = document.getElementById('lobby-servers-btn');
+const playersOnlineBoxEl = document.getElementById('players-online-box');
+
+let serverListCache = [];
+let serverRegionFilter = 'All';
+
+function updateServerPillUI() {
+  if (!onlineCountEl) return;
+  const srv = state.currentServer;
+  const fl = state.fleetInfo;
+  if (srv) {
+    const shortName = srv.name.split('•')[0].trim();
+    onlineCountEl.textContent = `${shortName} • ${srv.online}/${srv.capacity} [L]`;
+    if (playersOnlineBoxEl && fl) {
+      playersOnlineBoxEl.title = `${srv.name} (${srv.online}/${srv.capacity}) • Global: ${fl.totalOnline}/${fl.totalCapacity} online across ${fl.totalServers} servers • Click or press [L] to switch!`;
+    }
+  }
+}
+
+function renderServerGrid() {
+  if (!serverGridEl) return;
+  serverGridEl.innerHTML = '';
+  const curId = state.currentServer ? state.currentServer.id : '';
+  const list = serverListCache.filter(s => serverRegionFilter === 'All' || s.region === serverRegionFilter);
+  list.forEach(srv => {
+    const isCurrent = state.joined && srv.id === curId;
+    const isSelectedLobby = !state.joined && state.selectedServerId === srv.id;
+    const pct = Math.min(100, Math.round((srv.online / Math.max(1, srv.capacity)) * 100));
+    const fillCls = srv.status === 'full' ? 'full' : (srv.status === 'busy' ? 'busy' : '');
+    const card = document.createElement('div');
+    card.className = `srv-item ${isCurrent || isSelectedLobby ? 'current' : ''} ${srv.peaceful ? 'peaceful' : ''}`;
+    let btnText = state.joined ? 'Switch Server' : 'Select Server';
+    let btnCls = '';
+    if (isCurrent) { btnText = '✓ Current Server'; btnCls = 'equipped-btn'; }
+    else if (isSelectedLobby) { btnText = '✓ Selected'; btnCls = 'owned-btn'; }
+    else if (srv.online >= srv.capacity) { btnText = 'Server Full'; btnCls = 'equipped-btn'; }
+    card.innerHTML = `
+      <div class="srv-top">
+        <div class="srv-name">${srv.name}</div>
+      </div>
+      <div class="srv-tags">
+        <span class="srv-tag">${srv.region}</span>
+        <span class="srv-tag">${srv.mapId === 'rocky' ? '🏔 Rocky Peaks' : '🌲 Pine Valley'}</span>
+        ${srv.peaceful ? '<span class="srv-tag peace">🛡 Safe PvE</span>' : ''}
+      </div>
+      <div class="srv-bar-wrap"><div class="srv-bar-fill ${fillCls}" style="width:${Math.max(4, pct)}%"></div></div>
+      <div class="srv-meta">
+        <span><b>${srv.online}</b> / ${srv.capacity} Hunters</span>
+        <span>${srv.status.toUpperCase()}</span>
+      </div>
+      <button class="shop-buy-btn ${btnCls}" type="button">${btnText}</button>
+    `;
+    card.querySelector('button').addEventListener('click', () => {
+      if (isCurrent || srv.online >= srv.capacity) return;
+      state.selectedServerId = srv.id;
+      if (lobbyServerLabelEl) lobbyServerLabelEl.textContent = `${srv.name} (${srv.online}/${srv.capacity})`;
+      if (state.joined) {
+        toggleServerModal(false);
+        showScorePopup(`🌐 TRAVELING TO ${srv.name.toUpperCase()}...`);
+        socket.emit('switchServer', { serverId: srv.id });
+      } else {
+        toggleServerModal(false);
+      }
+    });
+    serverGridEl.appendChild(card);
+  });
+}
+
+async function fetchServerList() {
+  try {
+    const resp = await fetch('/api/servers');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    serverListCache = Array.isArray(data.servers) ? data.servers : [];
+    state.fleetInfo = {
+      totalOnline: data.totalOnline || 0,
+      totalCapacity: data.totalCapacity || 1000,
+      totalServers: data.totalServers || serverListCache.length
+    };
+    if (serverFleetBadgeEl) {
+      serverFleetBadgeEl.textContent = `${state.fleetInfo.totalOnline} / ${state.fleetInfo.totalCapacity} Online • ${state.fleetInfo.totalServers} Servers`;
+    }
+    if (lobbyServerLabelEl && !state.selectedServerId) {
+      lobbyServerLabelEl.textContent = `Auto-Best • ${state.fleetInfo.totalOnline}/${state.fleetInfo.totalCapacity} Online (${state.fleetInfo.totalServers} Servers)`;
+    }
+    updateServerPillUI();
+    renderServerGrid();
+  } catch (_) { /* ignore transient fetch errors */ }
+}
+
+function toggleServerModal(forceOpen) {
+  const open = typeof forceOpen === 'boolean' ? forceOpen : !state.serverModalOpen;
+  state.serverModalOpen = open;
+  if (serverModalEl) serverModalEl.classList.toggle('hidden', !open);
+  if (open) {
+    if (state.shopOpen) { state.shopOpen = false; if (shopModalEl) shopModalEl.classList.add('hidden'); }
+    state.aiming = false; state.rmbAiming = false; state.bowDrawing = false;
+    Object.keys(keys).forEach(k => (keys[k] = false));
+    if (document.pointerLockElement) document.exitPointerLock();
+    fetchServerList();
+  } else if (state.joined && menuOverlay.classList.contains('hidden')) {
+    tryLockPointer();
+  }
+}
+
+if (playersOnlineBoxEl) playersOnlineBoxEl.addEventListener('click', () => toggleServerModal(true));
+if (lobbyServersBtn) lobbyServersBtn.addEventListener('click', () => toggleServerModal(true));
+if (serverRefreshBtn) serverRefreshBtn.addEventListener('click', () => fetchServerList());
+if (serverCloseBtn) serverCloseBtn.addEventListener('click', () => toggleServerModal(false));
+if (serverRegionsEl) {
+  serverRegionsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.srv-tab');
+    if (!btn) return;
+    serverRegionFilter = btn.dataset.region || 'All';
+    serverRegionsEl.querySelectorAll('.srv-tab').forEach(b => b.classList.toggle('active', b === btn));
+    renderServerGrid();
+  });
+}
+fetchServerList();
+
 const medkitSlotEl = document.getElementById('medkit-slot');
 const medkitCountEl = document.getElementById('medkit-count');
 const trapSlotEl = document.getElementById('trap-slot');
@@ -4451,7 +4579,12 @@ function appendChatMessage(msg) {
 
 function renderLeaderboard(list) {
   lbListEl.innerHTML = '';
-  onlineCountEl.textContent = `${list.length} ${list.length === 1 ? 'Hunter' : 'Hunters'}`;
+  if (state.currentServer) {
+    state.currentServer.online = list.length;
+    updateServerPillUI();
+  } else {
+    onlineCountEl.textContent = `${list.length} ${list.length === 1 ? 'Hunter' : 'Hunters'}`;
+  }
   list.forEach((entry, idx) => {
     const li = document.createElement('li');
     li.className = 'lb-item' + (entry.id === state.selfId ? ' self' : '');
@@ -4487,6 +4620,19 @@ socket.on('disconnect', () => {
   connStatus.classList.remove('ready');
 });
 
+function damp(a, b, lambda, dt) {
+  return THREE.MathUtils.lerp(a, b, 1 - Math.exp(-lambda * dt));
+}
+function dampAngle(a, b, lambda, dt) {
+  const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  return a + diff * (1 - Math.exp(-lambda * dt));
+}
+function dampVec3(v, target, lambda, dt) {
+  return v.lerp(target, 1 - Math.exp(-lambda * dt));
+}
+const _extrapTmp = new THREE.Vector3();
+const ANIMAL_STATE_LIST = ['idle', 'wander', 'alert', 'flee', 'charge', 'curious', 'dead'];
+
 function upsertRemotePlayer(pData) {
   if (pData.id === state.selfId) {
     if (typeof pData.hp === 'number') state.hp = pData.hp;
@@ -4497,15 +4643,37 @@ function upsertRemotePlayer(pData) {
     }
     return;
   }
+  const nowMs = performance.now();
   let rp = remotePlayers.get(pData.id);
   if (!rp) {
     const mesh = buildHunterAvatar(pData.name, pData.color, true, pData.outfit || 'default');
     tagHunterHitboxes(mesh, { playerId: pData.id });
     mesh.position.set(pData.x, pData.y, pData.z);
+    mesh.rotation.y = (pData.yaw || 0) + Math.PI;
     scene.add(mesh);
-    rp = { id: pData.id, name: pData.name, color: pData.color, outfit: pData.outfit || 'default', mesh, targetPos: new THREE.Vector3(pData.x, pData.y, pData.z), targetYaw: pData.yaw, targetPitch: pData.pitch, state: pData.state, aiming: pData.aiming, crouching: pData.crouching };
+    rp = {
+      id: pData.id, name: pData.name, color: pData.color, outfit: pData.outfit || 'default', mesh,
+      targetPos: new THREE.Vector3(pData.x, pData.y, pData.z),
+      velEst: new THREE.Vector3(),
+      lastNetMs: nowMs,
+      targetYaw: pData.yaw || 0, targetPitch: pData.pitch || 0,
+      state: pData.state || 'idle', aiming: !!pData.aiming, crouching: !!pData.crouching
+    };
     remotePlayers.set(pData.id, rp);
   } else {
+    const dtNet = Math.max(0.025, Math.min(0.35, (nowMs - (rp.lastNetMs || nowMs)) / 1000));
+    const dx = pData.x - rp.targetPos.x, dy = pData.y - rp.targetPos.y, dz = pData.z - rp.targetPos.z;
+    if (Math.hypot(dx, dz) > 16) {
+      rp.velEst.set(0, 0, 0);
+      rp.mesh.position.set(pData.x, pData.y, pData.z);
+    } else {
+      rp.velEst.set(
+        THREE.MathUtils.lerp(rp.velEst.x, THREE.MathUtils.clamp(dx / dtNet, -24, 24), 0.55),
+        THREE.MathUtils.lerp(rp.velEst.y, THREE.MathUtils.clamp(dy / dtNet, -16, 16), 0.55),
+        THREE.MathUtils.lerp(rp.velEst.z, THREE.MathUtils.clamp(dz / dtNet, -24, 24), 0.55)
+      );
+    }
+    rp.lastNetMs = nowMs;
     rp.targetPos.set(pData.x, pData.y, pData.z);
     rp.targetYaw = pData.yaw; rp.targetPitch = pData.pitch;
     rp.state = pData.state; rp.aiming = pData.aiming; rp.crouching = pData.crouching;
@@ -4568,6 +4736,8 @@ function spawnAnimalClient(aData) {
   animalsMap.set(aData.id, {
     id: aData.id, species: aData.species, isGolden: !!aData.isGolden, mesh,
     targetPos: new THREE.Vector3(aData.x, aData.y, aData.z),
+    velEst: new THREE.Vector3(),
+    lastNetMs: performance.now(),
     targetYaw: aData.yaw, speed: aData.speed || 0, state: aData.state || 'idle'
   });
 }
@@ -4760,12 +4930,28 @@ function upsertVehicleClient(vData) {
       wheels: built.wheels,
       frontSteerPivots: built.frontSteerPivots,
       targetPos: new THREE.Vector3(vData.x, vData.y, vData.z),
+      velEst: new THREE.Vector3(),
+      lastNetMs: performance.now(),
       targetYaw: vData.yaw || 0
     };
     vehiclesMap.set(vData.id, entry);
   } else {
     entry.data.driverId = vData.driverId;
     if (vData.driverId !== state.selfId) {
+      const nowMs = performance.now();
+      const dtNet = Math.max(0.025, Math.min(0.35, (nowMs - (entry.lastNetMs || nowMs)) / 1000));
+      const dx = vData.x - entry.targetPos.x, dy = vData.y - entry.targetPos.y, dz = vData.z - entry.targetPos.z;
+      if (Math.hypot(dx, dz) > 20) {
+        entry.velEst.set(0, 0, 0);
+        entry.mesh.position.set(vData.x, vData.y, vData.z);
+      } else {
+        entry.velEst.set(
+          THREE.MathUtils.lerp(entry.velEst.x, THREE.MathUtils.clamp(dx / dtNet, -35, 35), 0.55),
+          THREE.MathUtils.lerp(entry.velEst.y, THREE.MathUtils.clamp(dy / dtNet, -18, 18), 0.55),
+          THREE.MathUtils.lerp(entry.velEst.z, THREE.MathUtils.clamp(dz / dtNet, -35, 35), 0.55)
+        );
+      }
+      entry.lastNetMs = nowMs;
       entry.targetPos.set(vData.x, vData.y, vData.z);
       entry.targetYaw = vData.yaw || 0;
       entry.data.speed = vData.speed || 0;
@@ -4848,7 +5034,19 @@ socket.on('worldInit', (data) => {
 
   for (const rp of remotePlayers.values()) scene.remove(rp.mesh);
   remotePlayers.clear();
+  for (const rb of remoteBobbers.values()) scene.remove(rb.mesh);
+  remoteBobbers.clear();
   (data.players || []).forEach(upsertRemotePlayer);
+
+  if (data.server) {
+    state.currentServer = data.server;
+    state.selectedServerId = data.server.id;
+  }
+  if (data.fleet) state.fleetInfo = data.fleet;
+  state.safeMode = !!data.self.safeMode;
+  updateServerPillUI();
+  if (state.serverModalOpen) { state.serverModalOpen = false; if (serverModalEl) serverModalEl.classList.add('hidden'); }
+  if (data.server) showScorePopup(`🌐 ${data.server.name.toUpperCase()} (${data.server.online}/${data.server.capacity})`);
 
   for (const a of animalsMap.values()) scene.remove(a.mesh);
   animalsMap.clear();
@@ -4904,6 +5102,17 @@ socket.on('worldInit', (data) => {
   tryLockPointer();
 });
 
+socket.on('fleetStatus', (evt) => {
+  if (!evt) return;
+  state.fleetInfo = { totalOnline: evt.totalOnline, totalCapacity: evt.totalCapacity, totalServers: evt.totalServers };
+  if (evt.server) state.currentServer = evt.server;
+  updateServerPillUI();
+});
+
+socket.on('serverFull', (evt) => {
+  if (evt && evt.message) showScorePopup(`⚠ ${evt.message}`);
+});
+
 socket.on('authRequired', (evt) => {
   clearSavedAuth();
   showAuthError((evt && evt.error) || 'Please sign in with your email to play.');
@@ -4931,15 +5140,39 @@ socket.on('worldTick', (tick) => {
   if (Array.isArray(tick.o)) for (let i = 0; i < tick.o.length; i++) upsertOutlawClient(tick.o[i]);
   if (Array.isArray(tick.v)) for (let i = 0; i < tick.v.length; i++) upsertVehicleClient(tick.v[i]);
   if (Array.isArray(tick.a)) {
+    const nowMs = performance.now();
     for (let i = 0; i < tick.a.length; i++) {
       const snap = tick.a[i];
-      const entry = animalsMap.get(snap.id);
+      const isTuple = Array.isArray(snap);
+      const id = isTuple ? snap[0] : snap.id;
+      const entry = animalsMap.get(id);
       if (entry) {
-        entry.targetPos.set(snap.x, snap.y, snap.z);
-        entry.targetYaw = snap.yaw;
-        entry.speed = snap.speed;
-        entry.state = snap.state;
-        entry.bleeding = !!snap.bleeding;
+        const nx = isTuple ? snap[1] : snap.x;
+        const ny = isTuple ? snap[2] : snap.y;
+        const nz = isTuple ? snap[3] : snap.z;
+        const nyaw = isTuple ? snap[4] : snap.yaw;
+        const nspd = isTuple ? snap[5] : snap.speed;
+        const nst = isTuple ? (ANIMAL_STATE_LIST[snap[6]] || 'idle') : snap.state;
+        const nbleed = isTuple ? !!(snap[7] & 1) : !!snap.bleeding;
+
+        const dtNet = Math.max(0.03, Math.min(0.4, (nowMs - (entry.lastNetMs || nowMs)) / 1000));
+        const dx = nx - entry.targetPos.x, dy = ny - entry.targetPos.y, dz = nz - entry.targetPos.z;
+        if (Math.hypot(dx, dz) > 16) {
+          entry.velEst.set(0, 0, 0);
+          entry.mesh.position.set(nx, ny, nz);
+        } else {
+          entry.velEst.set(
+            THREE.MathUtils.lerp(entry.velEst.x, THREE.MathUtils.clamp(dx / dtNet, -22, 22), 0.55),
+            THREE.MathUtils.lerp(entry.velEst.y, THREE.MathUtils.clamp(dy / dtNet, -16, 16), 0.55),
+            THREE.MathUtils.lerp(entry.velEst.z, THREE.MathUtils.clamp(dz / dtNet, -22, 22), 0.55)
+          );
+        }
+        entry.lastNetMs = nowMs;
+        entry.targetPos.set(nx, ny, nz);
+        entry.targetYaw = nyaw;
+        entry.speed = nspd;
+        entry.state = nst;
+        entry.bleeding = nbleed;
       }
     }
   }
@@ -6185,7 +6418,7 @@ authForm.addEventListener('submit', async (e) => {
     authToken = data.token;
     localStorage.setItem('wildlands_token', authToken);
     applySignedInUI(data.user);
-    socket.emit('join', { token: authToken });
+    socket.emit('join', { token: authToken, serverId: state.selectedServerId || '' });
   } catch (_) {
     showAuthError('Could not reach server. Please try again.');
   } finally {
@@ -6204,7 +6437,7 @@ if (authToken) {
 playBtn.addEventListener('click', () => {
   sound.init();
   if (!authToken) { clearSavedAuth(); return; }
-  if (!state.joined) socket.emit('join', { token: authToken });
+  if (!state.joined) socket.emit('join', { token: authToken, serverId: state.selectedServerId || '' });
   else { menuOverlay.classList.add('hidden'); tryLockPointer(); }
 });
 camFpBtn.addEventListener('click', () => setCameraMode('fp'));
@@ -6247,13 +6480,13 @@ document.addEventListener('pointerlockchange', () => {
   else {
     state.aiming = false; state.bowDrawing = false;
     Object.keys(keys).forEach(k => (keys[k] = false));
-    if (state.joined && !state.isTypingChat && !state.shopOpen && !state.embedFallback) menuOverlay.classList.remove('hidden');
+    if (state.joined && !state.isTypingChat && !state.shopOpen && !state.serverModalOpen && !state.embedFallback) menuOverlay.classList.remove('hidden');
   }
 });
 document.addEventListener('pointerlockerror', () => { state.embedFallback = true; embedHintEl.classList.remove('hidden'); });
 
 renderer.domElement.addEventListener('click', () => {
-  if (state.joined && !state.pointerLocked && !state.embedFallback && !state.shopOpen) {
+  if (state.joined && !state.pointerLocked && !state.embedFallback && !state.shopOpen && !state.serverModalOpen) {
     if (state.isTypingChat) closeChatInput(false);
     sound.init(); tryLockPointer();
   }
@@ -6330,7 +6563,12 @@ window.addEventListener('keydown', (e) => {
     toggleShopModal(!state.shopOpen);
     return;
   }
-  if (state.shopOpen) return;
+  if (e.code === 'KeyL' || (e.key === 'Escape' && state.serverModalOpen)) {
+    e.preventDefault();
+    toggleServerModal(!state.serverModalOpen);
+    return;
+  }
+  if (state.shopOpen || state.serverModalOpen) return;
   if (e.key === 'Enter') { e.preventDefault(); openChatInput(); return; }
   if (e.code === 'KeyT' && document.activeElement !== chatInput) { e.preventDefault(); toggleChatPanel(); return; }
   if (!state.pointerLocked && !state.embedFallback) return;
@@ -6920,59 +7158,80 @@ function updateCompassAndZone() {
 function animateHunterMesh(mesh, moveState, aiming, crouching, pitch, dt) {
   const u = mesh.userData;
   const moving = moveState === 'walk' || moveState === 'run';
-  if (moving) u.animPhase += dt * (moveState === 'run' ? 12.5 : 7.5);
-  else u.animPhase = THREE.MathUtils.lerp(u.animPhase, 0, dt * 6);
-  const swing = moving ? Math.sin(u.animPhase) * (moveState === 'run' ? 0.72 : 0.42) : 0;
-  u.leftLeg.rotation.x = swing; u.rightLeg.rotation.x = -swing;
-  if (aiming) {
-    u.rightArm.rotation.x = THREE.MathUtils.lerp(u.rightArm.rotation.x, -1.35 - pitch * 0.6, dt * 14);
-    u.leftArm.rotation.x = THREE.MathUtils.lerp(u.leftArm.rotation.x, -1.15 - pitch * 0.5, dt * 14);
-  } else {
-    u.rightArm.rotation.x = THREE.MathUtils.lerp(u.rightArm.rotation.x, -0.45 - swing * 0.3, dt * 10);
-    u.leftArm.rotation.x = THREE.MathUtils.lerp(u.leftArm.rotation.x, swing * 0.55, dt * 10);
+  const isRun = moveState === 'run';
+  u.moveBlend = damp(u.moveBlend || 0, moving ? 1 : 0, 11, dt);
+  u.runBlend = damp(u.runBlend || 0, isRun ? 1 : 0, 9, dt);
+  if (u.moveBlend > 0.01) {
+    const freq = THREE.MathUtils.lerp(7.2, 12.2, u.runBlend);
+    u.animPhase = ((u.animPhase || 0) + dt * freq * (0.4 + 0.6 * u.moveBlend)) % (Math.PI * 200);
   }
-  u.headGroup.rotation.x = THREE.MathUtils.lerp(u.headGroup.rotation.x, -pitch * 0.5, dt * 12);
-  u.bodyGroup.position.y = THREE.MathUtils.lerp(u.bodyGroup.position.y, crouching ? -0.35 : 0, dt * 10);
+  const amp = THREE.MathUtils.lerp(0.42, 0.74, u.runBlend) * u.moveBlend;
+  const swing = Math.sin(u.animPhase || 0) * amp;
+  const strideBob = Math.abs(Math.sin(u.animPhase || 0)) * THREE.MathUtils.lerp(0.03, 0.08, u.runBlend) * u.moveBlend;
+
+  u.leftLeg.rotation.x = damp(u.leftLeg.rotation.x, swing, 18, dt);
+  u.rightLeg.rotation.x = damp(u.rightLeg.rotation.x, -swing, 18, dt);
+  const targetRightArm = aiming ? (-1.35 - pitch * 0.6) : (-0.42 - swing * 0.35);
+  const targetLeftArm = aiming ? (-1.15 - pitch * 0.5) : (swing * 0.58);
+  u.rightArm.rotation.x = damp(u.rightArm.rotation.x, targetRightArm, aiming ? 15 : 12, dt);
+  u.leftArm.rotation.x = damp(u.leftArm.rotation.x, targetLeftArm, aiming ? 15 : 12, dt);
+  u.headGroup.rotation.x = damp(u.headGroup.rotation.x, -pitch * 0.5, 14, dt);
+  u.bodyGroup.position.y = damp(u.bodyGroup.position.y, (crouching ? -0.35 : 0) + strideBob, 14, dt);
+  u.bodyGroup.rotation.z = damp(u.bodyGroup.rotation.z, Math.cos(u.animPhase || 0) * 0.035 * u.moveBlend, 12, dt);
 }
 
 function animateAnimal(entry, dt) {
   const u = entry.mesh.userData;
-  entry.mesh.position.lerp(entry.targetPos, Math.min(1, dt * 10));
-  let diff = entry.targetYaw - entry.mesh.rotation.y;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  entry.mesh.rotation.y += diff * Math.min(1, dt * 10);
+  const isAirborneSpecies = entry.species === 'eagle' || (entry.species === 'duck' && (entry.state === 'flee' || entry.targetPos.y > T.WATER_LEVEL + 0.5));
+  // Velocity-guided dead-reckoning + exponential damping eliminates 10Hz network stutter!
+  const ageSec = Math.min(0.14, Math.max(0, (performance.now() - (entry.lastNetMs || 0)) / 1000));
+  _extrapTmp.copy(entry.targetPos);
+  if (entry.state !== 'dead' && entry.velEst) {
+    _extrapTmp.addScaledVector(entry.velEst, ageSec);
+  }
+  dampVec3(entry.mesh.position, _extrapTmp, 11.5, dt);
+  // Keep ground animals smoothly glued to terrain surface so they never hover or clip on slopes
+  if (!isAirborneSpecies && entry.species !== 'duck') {
+    const gY = T.getHeight(entry.mesh.position.x, entry.mesh.position.z);
+    entry.mesh.position.y = damp(entry.mesh.position.y, gY, 22, dt);
+  }
+  entry.mesh.rotation.y = dampAngle(entry.mesh.rotation.y, entry.targetYaw, 9.5, dt);
 
   if (entry.state === 'dead') {
     u.deathProgress = Math.min(1, u.deathProgress + dt * 3.8);
-    if (entry.species === 'eagle' || (entry.species === 'duck' && entry.mesh.position.y > T.POND_WATER_Y + 0.45)) u.bodyRoot.rotation.z += dt * 7;
-    else { u.bodyRoot.rotation.z = u.deathProgress * (Math.PI / 2); u.bodyRoot.position.y = -u.deathProgress * (entry.species === 'rabbit' || entry.species === 'duck' ? 0.08 : 0.36); }
+    const ease = 1 - Math.pow(1 - u.deathProgress, 3);
+    if (entry.species === 'eagle' || (entry.species === 'duck' && entry.mesh.position.y > T.WATER_LEVEL + 0.45)) {
+      u.bodyRoot.rotation.z += dt * 7;
+    } else {
+      u.bodyRoot.rotation.z = damp(u.bodyRoot.rotation.z, ease * (Math.PI / 2), 14, dt);
+      u.bodyRoot.position.y = damp(u.bodyRoot.position.y, -ease * (entry.species === 'rabbit' || entry.species === 'duck' ? 0.08 : 0.34), 14, dt);
+    }
     return;
   }
 
-  const speed = entry.speed || 0;
+  const rawSpeed = entry.speed || 0;
+  u.smoothSpeed = damp(u.smoothSpeed || 0, rawSpeed, 8, dt);
+  const speed = u.smoothSpeed;
+
   if (entry.species === 'eagle') {
-    u.animPhase += dt * 4.2;
+    u.animPhase = ((u.animPhase || 0) + dt * 4.2) % (Math.PI * 200);
     const flap = Math.sin(u.animPhase) * 0.35;
-    u.leftWing.rotation.z = flap; u.rightWing.rotation.z = -flap;
+    u.leftWing.rotation.z = damp(u.leftWing.rotation.z, flap, 16, dt);
+    u.rightWing.rotation.z = damp(u.rightWing.rotation.z, -flap, 16, dt);
     return;
   }
   if (entry.species === 'duck') {
-    const flying = entry.state === 'flee' || entry.mesh.position.y > T.POND_WATER_Y + 0.55;
-    if (flying) {
-      u.animPhase += dt * 16.5;
-      const flap = Math.sin(u.animPhase) * 0.82;
-      if (u.leftWing) u.leftWing.rotation.z = flap;
-      if (u.rightWing) u.rightWing.rotation.z = -flap;
-      u.bodyRoot.position.y = Math.sin(u.animPhase) * 0.06;
-      u.bodyRoot.rotation.x = THREE.MathUtils.lerp(u.bodyRoot.rotation.x, -0.14, dt * 8);
-    } else {
-      u.animPhase += dt * (2.6 + speed * 1.4);
-      if (u.leftWing) u.leftWing.rotation.z = THREE.MathUtils.lerp(u.leftWing.rotation.z, -0.12, dt * 6);
-      if (u.rightWing) u.rightWing.rotation.z = THREE.MathUtils.lerp(u.rightWing.rotation.z, 0.12, dt * 6);
-      u.bodyRoot.position.y = Math.sin(u.animPhase) * 0.04;
-      u.bodyRoot.rotation.x = Math.cos(u.animPhase * 0.7) * 0.04;
-    }
+    const flying = entry.state === 'flee' || entry.mesh.position.y > T.WATER_LEVEL + 0.55;
+    u.flyBlend = damp(u.flyBlend || 0, flying ? 1 : 0, 8, dt);
+    const freq = THREE.MathUtils.lerp(2.6 + speed * 1.4, 16.0, u.flyBlend);
+    u.animPhase = ((u.animPhase || 0) + dt * freq) % (Math.PI * 200);
+    const flapTarget = THREE.MathUtils.lerp(-0.12, Math.sin(u.animPhase) * 0.82, u.flyBlend);
+    if (u.leftWing) u.leftWing.rotation.z = damp(u.leftWing.rotation.z, flapTarget, 18, dt);
+    if (u.rightWing) u.rightWing.rotation.z = damp(u.rightWing.rotation.z, -flapTarget, 18, dt);
+    const bobY = Math.sin(u.animPhase) * THREE.MathUtils.lerp(0.04, 0.06, u.flyBlend);
+    const pitchX = THREE.MathUtils.lerp(Math.cos(u.animPhase * 0.7) * 0.04, -0.14, u.flyBlend);
+    u.bodyRoot.position.y = damp(u.bodyRoot.position.y, bobY, 12, dt);
+    u.bodyRoot.rotation.x = damp(u.bodyRoot.rotation.x, pitchX, 10, dt);
     u.quackCooldown = (u.quackCooldown || (4 + Math.random() * 9)) - dt;
     if (u.quackCooldown <= 0) {
       u.quackCooldown = 6 + Math.random() * 11;
@@ -6982,53 +7241,61 @@ function animateAnimal(entry, dt) {
     return;
   }
   if (entry.species === 'rabbit') {
-    if (speed > 0.2) {
-      u.animPhase += dt * (entry.state === 'flee' ? 14 : 7.5);
-      u.bodyRoot.position.y = Math.max(0, Math.sin(u.animPhase)) * (entry.state === 'flee' ? 0.48 : 0.24);
-      u.bodyRoot.rotation.x = Math.cos(u.animPhase) * 0.22;
-    } else {
-      u.bodyRoot.position.y = THREE.MathUtils.lerp(u.bodyRoot.position.y, 0, dt * 10);
-      u.bodyRoot.rotation.x = THREE.MathUtils.lerp(u.bodyRoot.rotation.x, 0, dt * 10);
+    const hopBlend = THREE.MathUtils.clamp((speed - 0.1) / 1.2, 0, 1);
+    const fast = entry.state === 'flee' ? 1 : 0;
+    u.fastBlend = damp(u.fastBlend || 0, fast, 8, dt);
+    if (hopBlend > 0.02) {
+      u.animPhase = ((u.animPhase || 0) + dt * THREE.MathUtils.lerp(7.5, 13.8, u.fastBlend)) % (Math.PI * 200);
     }
+    const targetHopY = Math.max(0, Math.sin(u.animPhase || 0)) * THREE.MathUtils.lerp(0.24, 0.46, u.fastBlend) * hopBlend;
+    const targetHopX = Math.cos(u.animPhase || 0) * 0.22 * hopBlend;
+    u.bodyRoot.position.y = damp(u.bodyRoot.position.y, targetHopY, 16, dt);
+    u.bodyRoot.rotation.x = damp(u.bodyRoot.rotation.x, targetHopX, 14, dt);
     const earTilt = entry.state === 'alert' || entry.state === 'flee' ? 0.1 : -0.35;
-    u.ears.forEach(e => (e.rotation.x = THREE.MathUtils.lerp(e.rotation.x, earTilt, dt * 6)));
+    u.ears.forEach(e => (e.rotation.x = damp(e.rotation.x, earTilt, 8, dt)));
     return;
   }
 
-  // Bipeds & Quadrupeds: Deer, Moose, Bear, Wolf, Fox, Boar, Ram, Cougar, Turkey, Bison
+  // Bipeds & Quadrupeds: Smooth blended gait (Zero snapping between idle / walk / gallop!)
   if (u.legs && u.legs.length >= 2) {
-    if (speed > 0.3) {
-      const fast = entry.state === 'flee' || entry.state === 'charge';
-      u.animPhase += dt * (fast ? 13.5 : 6.2);
-      const s = Math.sin(u.animPhase) * (fast ? 0.72 : 0.38);
-      if (u.legs.length === 2) {
-        u.legs[0].rotation.x = s; u.legs[1].rotation.x = -s;
-        u.bodyRoot.position.y = Math.abs(Math.sin(u.animPhase)) * (fast ? 0.09 : 0.04);
-      } else if (fast) {
-        u.legs[0].rotation.x = s; u.legs[1].rotation.x = s * 0.88;
-        u.legs[2].rotation.x = -s; u.legs[3].rotation.x = -s * 0.88;
-        u.bodyRoot.position.y = Math.abs(Math.sin(u.animPhase)) * 0.18;
-      } else {
-        u.legs[0].rotation.x = s; u.legs[1].rotation.x = -s;
-        u.legs[2].rotation.x = -s; u.legs[3].rotation.x = s;
-        u.bodyRoot.position.y = Math.abs(Math.sin(u.animPhase * 2)) * 0.04;
-      }
+    const moveW = THREE.MathUtils.clamp((speed - 0.12) / 1.4, 0, 1);
+    u.fastBlend = damp(u.fastBlend || 0, (entry.state === 'flee' || entry.state === 'charge') ? 1 : 0, 7, dt);
+    if (moveW > 0.01) {
+      const freq = THREE.MathUtils.lerp(6.0, 13.2, u.fastBlend);
+      u.animPhase = ((u.animPhase || 0) + dt * freq * (0.45 + 0.55 * moveW)) % (Math.PI * 200);
+    }
+    const amp = THREE.MathUtils.lerp(0.38, 0.72, u.fastBlend) * moveW;
+    const s = Math.sin(u.animPhase || 0) * amp;
+    if (u.legs.length === 2) {
+      u.legs[0].rotation.x = damp(u.legs[0].rotation.x, s, 16, dt);
+      u.legs[1].rotation.x = damp(u.legs[1].rotation.x, -s, 16, dt);
+      const bob = Math.abs(Math.sin(u.animPhase || 0)) * THREE.MathUtils.lerp(0.04, 0.09, u.fastBlend) * moveW;
+      u.bodyRoot.position.y = damp(u.bodyRoot.position.y, bob, 14, dt);
     } else {
-      u.legs.forEach(leg => (leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, 0, dt * 8)));
-      u.bodyRoot.position.y = THREE.MathUtils.lerp(u.bodyRoot.position.y, 0, dt * 8);
+      // Smoothly blend diagonal walk trot into synchronized gallop!
+      const walkL1 = -s, gallopL1 = s * 0.88;
+      const walkL3 = s, gallopL3 = -s * 0.88;
+      u.legs[0].rotation.x = damp(u.legs[0].rotation.x, s, 16, dt);
+      u.legs[1].rotation.x = damp(u.legs[1].rotation.x, THREE.MathUtils.lerp(walkL1, gallopL1, u.fastBlend), 16, dt);
+      u.legs[2].rotation.x = damp(u.legs[2].rotation.x, -s, 16, dt);
+      u.legs[3].rotation.x = damp(u.legs[3].rotation.x, THREE.MathUtils.lerp(walkL3, gallopL3, u.fastBlend), 16, dt);
+      const walkBob = Math.abs(Math.sin((u.animPhase || 0) * 2)) * 0.04;
+      const runBob = Math.abs(Math.sin(u.animPhase || 0)) * 0.16;
+      u.bodyRoot.position.y = damp(u.bodyRoot.position.y, THREE.MathUtils.lerp(walkBob, runBob, u.fastBlend) * moveW, 14, dt);
+      u.bodyRoot.rotation.x = damp(u.bodyRoot.rotation.x, Math.cos(u.animPhase || 0) * 0.08 * u.fastBlend * moveW, 12, dt);
     }
   }
   if (u.neckGroup) {
-    const targetNeckX = entry.state === 'idle' ? 0.4 : (entry.state === 'alert' || entry.state === 'curious' ? -0.15 : 0.05);
-    u.neckGroup.rotation.x = THREE.MathUtils.lerp(u.neckGroup.rotation.x, targetNeckX, dt * 5);
+    const targetNeckX = entry.state === 'idle' ? 0.38 : (entry.state === 'alert' || entry.state === 'curious' ? -0.15 : 0.05);
+    u.neckGroup.rotation.x = damp(u.neckGroup.rotation.x, targetNeckX, 6, dt);
   }
   if (u.tailPivot) {
     if (entry.species === 'deer' || entry.species === 'moose') {
-      u.tailPivot.rotation.x = THREE.MathUtils.lerp(u.tailPivot.rotation.x, entry.state === 'flee' ? -2.2 : 0, dt * 8);
+      u.tailPivot.rotation.x = damp(u.tailPivot.rotation.x, entry.state === 'flee' ? -2.2 : 0, 9, dt);
     } else if (entry.species === 'cougar') {
-      u.tailPivot.rotation.y = Math.sin(u.animPhase * 0.9) * 0.32;
+      u.tailPivot.rotation.y = damp(u.tailPivot.rotation.y, Math.sin((u.animPhase || 0) * 0.9) * 0.32, 10, dt);
     } else if (entry.species === 'turkey') {
-      u.tailPivot.rotation.x = THREE.MathUtils.lerp(u.tailPivot.rotation.x, entry.state === 'idle' ? -0.22 : 0.25, dt * 5);
+      u.tailPivot.rotation.x = damp(u.tailPivot.rotation.x, entry.state === 'idle' ? -0.22 : 0.25, 6, dt);
     }
   }
 }
@@ -7037,11 +7304,14 @@ function animateAnimal(entry, dt) {
 // Main Loop
 // ============================================================================
 const clock = new THREE.Clock();
+let _smoothDt = 1 / 60;
 
 function animate() {
   requestAnimationFrame(animate);
   try {
-  const dt = Math.min(0.05, clock.getDelta());
+  const rawDt = Math.min(0.045, Math.max(0.001, clock.getDelta()));
+  _smoothDt = THREE.MathUtils.lerp(_smoothDt, rawDt, 0.35);
+  const dt = _smoothDt;
   const elapsed = clock.elapsedTime;
 
   // Pond water waves & swimming ambient fish
@@ -7624,10 +7894,15 @@ function animate() {
         h.mesh.rotation.y = h.yaw;
       }
       const spdAbs = Math.abs(h.speed || 0);
-      h.animPhase += dt * (spdAbs > 8 ? 14 : (spdAbs > 0.5 ? 8 : 2));
-      const sw = spdAbs > 0.5 ? Math.sin(h.animPhase) * (spdAbs > 8 ? 0.72 : 0.42) : 0;
-      h.legs[0].rotation.x = sw; h.legs[1].rotation.x = -sw;
-      h.legs[2].rotation.x = -sw; h.legs[3].rotation.x = sw;
+      h.smoothSpd = damp(h.smoothSpd || 0, spdAbs, 8, dt);
+      const hMove = THREE.MathUtils.clamp((h.smoothSpd - 0.15) / 1.5, 0, 1);
+      const hGallop = THREE.MathUtils.clamp((h.smoothSpd - 5) / 6, 0, 1);
+      h.animPhase = ((h.animPhase || 0) + dt * THREE.MathUtils.lerp(7.5, 14, hGallop) * (0.3 + 0.7 * hMove)) % (Math.PI * 200);
+      const sw = Math.sin(h.animPhase) * THREE.MathUtils.lerp(0.42, 0.72, hGallop) * hMove;
+      h.legs[0].rotation.x = damp(h.legs[0].rotation.x, sw, 16, dt);
+      h.legs[1].rotation.x = damp(h.legs[1].rotation.x, THREE.MathUtils.lerp(-sw, sw * 0.85, hGallop), 16, dt);
+      h.legs[2].rotation.x = damp(h.legs[2].rotation.x, -sw, 16, dt);
+      h.legs[3].rotation.x = damp(h.legs[3].rotation.x, THREE.MathUtils.lerp(sw, -sw * 0.85, hGallop), 16, dt);
       h.tail.rotation.z = Math.sin(elapsed * 4 + i) * 0.16;
     }
 
@@ -7696,7 +7971,7 @@ function animate() {
         huntingDog.pos.set(state.pos.x - Math.sin(state.yaw) * 2.5, state.pos.y, state.pos.z - Math.cos(state.yaw) * 2.5);
       } else if (dDog > (pointingInteresting ? 2.2 : 1.8)) {
         const dSpd = dDog > 8 ? 11.5 : 6.4;
-        huntingDog.yaw = Math.atan2(dxD, dzD);
+        huntingDog.yaw = dampAngle(huntingDog.yaw, Math.atan2(dxD, dzD), 9.5, dt);
         const nx = huntingDog.pos.x + (dxD / dDog) * dSpd * dt;
         const nz = huntingDog.pos.z + (dzD / dDog) * dSpd * dt;
         if (!T.isWater(nx, nz, 0.2)) { huntingDog.pos.x = nx; huntingDog.pos.z = nz; }
@@ -7712,13 +7987,17 @@ function animate() {
           }
         }
       }
-      huntingDog.pos.y = T.getHeight(huntingDog.pos.x, huntingDog.pos.z);
+      huntingDog.pos.y = damp(huntingDog.pos.y, T.getHeight(huntingDog.pos.x, huntingDog.pos.z), 18, dt);
       huntingDog.mesh.position.copy(huntingDog.pos);
       huntingDog.mesh.rotation.y = huntingDog.yaw;
-      huntingDog.animPhase += dt * (huntingDog.speed > 0.5 ? 14 : 6);
-      const legSw = huntingDog.speed > 0.5 ? Math.sin(huntingDog.animPhase) * 0.65 : 0;
-      huntingDog.legs[0].rotation.x = legSw; huntingDog.legs[1].rotation.x = -legSw;
-      huntingDog.legs[2].rotation.x = -legSw; huntingDog.legs[3].rotation.x = legSw;
+      huntingDog.smoothSpd = damp(huntingDog.smoothSpd || 0, huntingDog.speed, 9, dt);
+      const dogMove = THREE.MathUtils.clamp((huntingDog.smoothSpd - 0.15) / 2.2, 0, 1);
+      huntingDog.animPhase = ((huntingDog.animPhase || 0) + dt * THREE.MathUtils.lerp(6, 14, dogMove)) % (Math.PI * 200);
+      const legSw = Math.sin(huntingDog.animPhase) * 0.65 * dogMove;
+      huntingDog.legs[0].rotation.x = damp(huntingDog.legs[0].rotation.x, legSw, 16, dt);
+      huntingDog.legs[1].rotation.x = damp(huntingDog.legs[1].rotation.x, -legSw, 16, dt);
+      huntingDog.legs[2].rotation.x = damp(huntingDog.legs[2].rotation.x, -legSw, 16, dt);
+      huntingDog.legs[3].rotation.x = damp(huntingDog.legs[3].rotation.x, legSw, 16, dt);
       if (huntingDog.tail) huntingDog.tail.rotation.z = Math.sin(elapsed * (pointingInteresting ? 18 : 10)) * 0.45;
     }
 
@@ -7791,17 +8070,19 @@ function animate() {
       }
     }
 
-    // Animate all ATVs (wheel spin, steering pivots & remote interpolation!)
+    // Animate all ATVs (wheel spin, steering pivots & smooth velocity-guided remote interpolation!)
     const isDark = Math.sin((state.worldTime - 0.25) * Math.PI * 2) < 0.15;
     for (const v of vehiclesMap.values()) {
       if (v.data.id !== state.drivingAtvId) {
-        v.mesh.position.lerp(v.targetPos, Math.min(1, dt * 10));
-        const dYaw = Math.atan2(Math.sin(v.targetYaw - v.mesh.rotation.y), Math.cos(v.targetYaw - v.mesh.rotation.y));
-        v.mesh.rotation.y += dYaw * Math.min(1, dt * 10);
+        const ageSec = Math.min(0.14, Math.max(0, (performance.now() - (v.lastNetMs || 0)) / 1000));
+        _extrapTmp.copy(v.targetPos);
+        if (v.velEst) _extrapTmp.addScaledVector(v.velEst, ageSec);
+        dampVec3(v.mesh.position, _extrapTmp, 13, dt);
+        v.mesh.rotation.y = dampAngle(v.mesh.rotation.y, v.targetYaw, 12, dt);
       }
       const wSpin = -(v.data.speed || 0) * dt * 2.6;
       v.wheels.forEach(w => { w.rotation.x += wSpin; });
-      v.frontSteerPivots.forEach(p => { p.rotation.y = v.data.steer || 0; });
+      v.frontSteerPivots.forEach(p => { p.rotation.y = damp(p.rotation.y, v.data.steer || 0, 14, dt); });
     }
 
     // Animate Swinging Shooting Range Steel Targets & Explosion Shockwaves
@@ -7919,7 +8200,11 @@ function animate() {
     const shakeY = state.cameraShake > 0 ? (Math.random() - 0.5) * state.cameraShake * 0.14 : 0;
     const effectivePitch = Math.max(-1.45, Math.min(1.45, state.pitch + state.recoilPitch + breathY + shakeY));
     const effectiveYaw = state.yaw + breathX + shakeX;
-    const eyeHeight = state.crouching ? 1.15 : 1.72;
+    state.smoothEyeHeight = damp(state.smoothEyeHeight ?? 1.72, state.crouching ? 1.15 : 1.72, 16, dt);
+    const eyeHeight = state.smoothEyeHeight;
+    state.bobBlend = damp(state.bobBlend || 0, (state.onGround && horizSpeed > 0.8) ? 1 : 0, 11, dt);
+    state.smoothSprintTilt = damp(state.smoothSprintTilt || 0, wantsSprint ? -0.35 : 0, 11, dt);
+    state.smoothReloadTilt = damp(state.smoothReloadTilt || 0, state.reloading ? 1 : 0, 12, dt);
 
     if (state.drivingAtvId && vehiclesMap.has(state.drivingAtvId)) {
       // Dynamic Third-Person Off-Road Chase Camera while driving the ATV!
@@ -7932,7 +8217,7 @@ function animate() {
       const desiredCam = new THREE.Vector3(atv.mesh.position.x + backX, atv.mesh.position.y + 3.05, atv.mesh.position.z + backZ);
       const minY = T.getHeight(desiredCam.x, desiredCam.z) + 0.65;
       if (desiredCam.y < minY) desiredCam.y = minY;
-      camera.position.lerp(desiredCam, Math.min(1, dt * 8));
+      dampVec3(camera.position, desiredCam, 10, dt);
       camera.lookAt(atv.mesh.position.x - Math.sin(chaseYaw) * 6, atv.mesh.position.y + 1.35, atv.mesh.position.z - Math.cos(chaseYaw) * 6);
       if (localAvatar) {
         localAvatar.visible = true;
@@ -7941,7 +8226,7 @@ function animate() {
         animateHunterMesh(localAvatar, 'idle', false, true, 0, dt);
       }
     } else if (state.cameraMode === 'fp') {
-      const bobY = state.onGround && horizSpeed > 0.8 ? Math.sin(state.bobPhase) * 0.045 * (1 - state.aimFactor * 0.85) : 0;
+      const bobY = Math.sin(state.bobPhase) * 0.042 * (1 - state.aimFactor * 0.85) * state.bobBlend;
       camera.position.set(state.pos.x, state.pos.y + eyeHeight + bobY, state.pos.z);
       camera.rotation.order = 'YXZ';
       camera.rotation.y = effectiveYaw; camera.rotation.x = effectivePitch; camera.rotation.z = 0;
@@ -7951,15 +8236,15 @@ function animate() {
       const hipPos = state.weapon === 'bow' || state.weapon === 'fishing_rod' ? tmpVec.set(0.24, -0.14, -0.44) : tmpVec.set(0.24, -0.22, -0.44);
       const adsPos = state.weapon === 'bow' ? tmpDir.set(0.11, -0.07, -0.36) : tmpDir.set(0.0, -0.072, -0.28);
       fpWeaponHolder.position.lerpVectors(hipPos, adsPos, state.aimFactor);
-      fpWeaponHolder.position.x += state.swayX * (1 - state.aimFactor * 0.7) + (state.onGround && horizSpeed > 0.8 ? Math.cos(state.bobPhase * 0.5) * 0.012 : 0);
-      fpWeaponHolder.position.y += state.swayY * (1 - state.aimFactor * 0.7) - (state.reloading ? 0.14 : 0);
+      fpWeaponHolder.position.x += state.swayX * (1 - state.aimFactor * 0.7) + Math.cos(state.bobPhase * 0.5) * 0.012 * state.bobBlend;
+      fpWeaponHolder.position.y += state.swayY * (1 - state.aimFactor * 0.7) - state.smoothReloadTilt * 0.14;
       fpWeaponHolder.position.z += state.recoilZ;
 
-      const sprintTilt = wantsSprint ? -0.35 : 0;
-      const reloadTilt = state.reloading ? 0.45 : 0;
+      const sprintTilt = state.smoothSprintTilt;
+      const reloadTilt = state.smoothReloadTilt * 0.45;
       const biteTug = state.weapon === 'fishing_rod' && state.fishingState === 'bite' ? Math.sin(elapsed * 26) * 0.12 : 0;
       fpWeaponHolder.rotation.set(
-        state.recoilPitch * 2.1 + (state.reloading ? -0.32 : 0) + biteTug,
+        state.recoilPitch * 2.1 - state.smoothReloadTilt * 0.32 + biteTug,
         sprintTilt * (1 - state.aimFactor) + reloadTilt,
         sprintTilt * 0.55 * (1 - state.aimFactor)
       );
@@ -8002,10 +8287,11 @@ function animate() {
       const desiredCamPos = lookOrigin.clone().addScaledVector(backDir, camDist);
       const minCamY = T.getHeight(desiredCamPos.x, desiredCamPos.z) + 0.45;
       if (desiredCamPos.y < minCamY) desiredCamPos.y = minCamY;
-      camera.position.copy(desiredCamPos);
+      if (camera.position.distanceToSquared(desiredCamPos) > 100) camera.position.copy(desiredCamPos);
+      else dampVec3(camera.position, desiredCamPos, 18, dt);
       camera.lookAt(lookOrigin.clone().addScaledVector(backDir, -35));
       if (localAvatar) {
-        localAvatar.visible = true; localAvatar.position.copy(state.pos); localAvatar.rotation.y = effectiveYaw + Math.PI;
+        localAvatar.visible = true; localAvatar.position.copy(state.pos); localAvatar.rotation.y = dampAngle(localAvatar.rotation.y, effectiveYaw + Math.PI, 20, dt);
         animateHunterMesh(localAvatar, state.moveState, state.aiming || state.bowDrawing, state.crouching, effectivePitch, dt);
       }
     }
@@ -8125,12 +8411,13 @@ function animate() {
     }
   }
 
+  const _rpNow = performance.now();
   for (const rp of remotePlayers.values()) {
-    rp.mesh.position.lerp(rp.targetPos, Math.min(1, dt * 12));
-    let diff = (rp.targetYaw + Math.PI) - rp.mesh.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    rp.mesh.rotation.y += diff * Math.min(1, dt * 12);
+    const ageSec = Math.min(0.14, Math.max(0, (_rpNow - (rp.lastNetMs || 0)) / 1000));
+    _extrapTmp.copy(rp.targetPos);
+    if (rp.velEst) _extrapTmp.addScaledVector(rp.velEst, ageSec);
+    dampVec3(rp.mesh.position, _extrapTmp, 14, dt);
+    rp.mesh.rotation.y = dampAngle(rp.mesh.rotation.y, rp.targetYaw + Math.PI, 14, dt);
     animateHunterMesh(rp.mesh, rp.state, rp.aiming, rp.crouching, rp.targetPitch, dt);
   }
   for (const animal of animalsMap.values()) {

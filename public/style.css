@@ -1119,3 +1119,52 @@ kbd {
 .shop-buy-btn:hover { filter: brightness(1.12); }
 .shop-buy-btn.owned-btn { background: rgba(22, 163, 74, 0.4); border: 1px solid rgba(134, 239, 172, 0.45); color: #dcfce7; }
 .shop-buy-btn.equipped-btn { background: rgba(250, 204, 21, 0.28); border: 1px solid #fde047; color: #fef08a; cursor: default; }
+
+/* Multi-Server Fleet Browser Modal & Lobby Bar */
+.server-pill { transition: background 0.15s ease, transform 0.12s ease; }
+.server-pill:hover { background: rgba(56, 189, 248, 0.26); transform: translateY(-1px); }
+#server-modal {
+  position: fixed; inset: 0; z-index: 55; display: flex; align-items: center; justify-content: center;
+  background: rgba(6, 12, 10, 0.78); backdrop-filter: blur(8px); padding: 18px;
+}
+#server-modal.hidden { display: none; }
+.server-card { width: min(860px, 96vw); }
+.server-fleet-badge {
+  padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+  background: rgba(16, 185, 129, 0.22); border: 1px solid rgba(52, 211, 153, 0.55); color: #6ee7b7;
+}
+.srv-btn-sec, #server-close-btn {
+  background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f8fafc; font-weight: 700; font-size: 12px; padding: 7px 12px; border-radius: 8px; cursor: pointer;
+}
+.srv-btn-sec:hover { background: rgba(56, 189, 248, 0.35); border-color: rgba(125, 211, 252, 0.6); }
+#server-close-btn:hover { background: rgba(239, 68, 68, 0.45); }
+.server-regions { display: flex; flex-wrap: wrap; gap: 6px; }
+.srv-tab {
+  padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.14); color: #cbd5e1;
+}
+.srv-tab.active { background: rgba(56, 189, 248, 0.3); border-color: #7dd3fc; color: #f0f9ff; }
+.server-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 10px; }
+.srv-item {
+  background: rgba(255, 255, 255, 0.055); border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.srv-item.current { border-color: #38bdf8; background: rgba(14, 165, 233, 0.16); box-shadow: 0 0 14px rgba(56, 189, 248, 0.2); }
+.srv-item.peaceful { border-color: rgba(52, 211, 153, 0.42); }
+.srv-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.srv-name { font-size: 13px; font-weight: 800; color: #f8fafc; }
+.srv-tags { display: flex; flex-wrap: wrap; gap: 5px; font-size: 10.5px; color: #94a3b8; font-weight: 700; }
+.srv-tag { padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); color: #cbd5e1; }
+.srv-tag.peace { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
+.srv-bar-wrap { width: 100%; height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 99px; overflow: hidden; }
+.srv-bar-fill { height: 100%; background: linear-gradient(90deg, #22c55e, #38bdf8); border-radius: 99px; }
+.srv-bar-fill.busy { background: linear-gradient(90deg, #f59e0b, #f97316); }
+.srv-bar-fill.full { background: #ef4444; }
+.srv-meta { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #cbd5e1; }
+.lobby-server-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 12px; border-radius: 10px;
+  background: rgba(14, 165, 233, 0.12); border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.lobby-server-info { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; color: #e0f2fe; }
