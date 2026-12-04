@@ -75,7 +75,7 @@ function rebuildTreeGrid() {
 rebuildTreeGrid();
 let fastestLap = null; // { name, time }
 
-// Population targets across all 13 wildlife species (spread across the expanded 880x880 frontier!)
+// Population targets across all 18 wildlife species (rich living 880x880 frontier!)
 const CAPS = {
   deer: 16,
   rabbit: 16,
@@ -89,7 +89,12 @@ const CAPS = {
   ram: 7,
   cougar: 5,
   turkey: 8,
-  bison: 6
+  bison: 6,
+  elk: 8,
+  raccoon: 9,
+  otter: 7,
+  goat: 8,
+  owl: 6
 };
 
 const TICK_RATE = 20;
@@ -278,21 +283,22 @@ function spawnAnimal(species, opts = {}) {
   const id = `a${nextAnimalId++}`;
   const isGolden = !!opts.isGolden;
 
-  if (species === 'eagle') {
-    const orbitRadius = 55 + Math.random() * 145;
+  if (species === 'eagle' || species === 'owl') {
+    const isOwl = species === 'owl';
+    const orbitRadius = isOwl ? (34 + Math.random() * 68) : (55 + Math.random() * 145);
     const orbitAngle = Math.random() * Math.PI * 2;
     const centerX = (Math.random() - 0.5) * 240;
     const centerZ = (Math.random() - 0.5) * 240;
-    const altitude = 34 + Math.random() * 26;
+    const altitude = isOwl ? (19 + Math.random() * 17) : (34 + Math.random() * 26);
     const animal = {
-      id, species: 'eagle', isBuck: false, isGolden: false,
+      id, species, isBuck: false, isGolden: false,
       variant: Math.floor(Math.random() * 2),
-      scale: 0.95 + Math.random() * 0.25,
+      scale: isOwl ? (0.85 + Math.random() * 0.22) : (0.95 + Math.random() * 0.25),
       x: centerX + Math.cos(orbitAngle) * orbitRadius,
       y: altitude,
       z: centerZ + Math.sin(orbitAngle) * orbitRadius,
       yaw: orbitAngle + Math.PI / 2,
-      speed: 11, state: 'wander', hp: 35, maxHp: 35,
+      speed: isOwl ? 8.5 : 11, state: 'wander', hp: isOwl ? 34 : 35, maxHp: isOwl ? 34 : 35,
       orbitCenterX: centerX, orbitCenterZ: centerZ,
       orbitRadius, orbitAngle, orbitDir: Math.random() < 0.5 ? 1 : -1,
       altitude, deadTimer: 0
@@ -301,19 +307,20 @@ function spawnAnimal(species, opts = {}) {
     return animal;
   }
 
-  if (species === 'duck') {
-    // Mallard Ducks swim gracefully on Emerald Pond / Glacial Lake & flush into flight when startled!
+  if (species === 'duck' || species === 'otter') {
+    // Mallard Ducks & Wild River Otters swim gracefully on Emerald Pond / Glacial Lake!
+    const isOtter = species === 'otter';
     const ang = Math.random() * Math.PI * 2;
-    const rad = 6 + Math.random() * (terrain.POND_RADIUS * 0.72);
+    const rad = isOtter ? (10 + Math.random() * (terrain.POND_RADIUS * 0.78)) : (6 + Math.random() * (terrain.POND_RADIUS * 0.72));
     const dx = terrain.POND_CENTER.x + Math.cos(ang) * rad;
     const dz = terrain.POND_CENTER.z + Math.sin(ang) * rad;
     const animal = {
-      id, species: 'duck', isBuck: Math.random() < 0.55, isGolden: false,
+      id, species, isBuck: Math.random() < 0.55, isGolden: false,
       variant: Math.floor(Math.random() * 2),
       scale: 0.9 + Math.random() * 0.25,
-      x: dx, y: terrain.WATER_LEVEL + 0.08, z: dz,
+      x: dx, y: terrain.WATER_LEVEL + (isOtter ? 0.03 : 0.08), z: dz,
       yaw: Math.random() * Math.PI * 2,
-      speed: 1.6, state: 'wander', hp: 28, maxHp: 28,
+      speed: isOtter ? 2.8 : 1.6, state: 'wander', hp: isOtter ? 42 : 28, maxHp: isOtter ? 42 : 28,
       stateTimer: 3 + Math.random() * 4, fleeTimer: 0, fleeAngle: 0,
       targetX: dx, targetZ: dz, deadTimer: 0,
       flyAlt: 0
@@ -327,9 +334,9 @@ function spawnAnimal(species, opts = {}) {
   let prefSpread = 75;
   if (isGolden) { prefCenter = worldObjects.ruins; prefSpread = 60; }
   else if (species === 'wolf') { prefCenter = worldObjects.cabin; prefSpread = 85; }
-  else if (species === 'moose') { prefCenter = terrain.POND_CENTER; prefSpread = 95; }
-  else if (species === 'fox') { prefCenter = worldObjects.ruins; prefSpread = 95; }
-  else if (species === 'bear' || species === 'ram' || species === 'cougar') { prefCenter = worldObjects.peak; prefSpread = 120; }
+  else if (species === 'moose' || species === 'elk') { prefCenter = terrain.POND_CENTER; prefSpread = 105; }
+  else if (species === 'fox' || species === 'raccoon') { prefCenter = worldObjects.ruins; prefSpread = 100; }
+  else if (species === 'bear' || species === 'ram' || species === 'cougar' || species === 'goat') { prefCenter = worldObjects.peak; prefSpread = 125; }
   else if (species === 'bison') { prefCenter = { x: 120, z: 65 }; prefSpread = 75; }
   else if (species === 'turkey') { prefCenter = { x: -55, z: -45 }; prefSpread = 90; }
 
@@ -347,7 +354,10 @@ function spawnAnimal(species, opts = {}) {
     ram: 135,
     cougar: 125,
     turkey: 38,
-    bison: 230
+    bison: 230,
+    elk: 155,
+    raccoon: 40,
+    goat: 115
   };
   const scaleTable = {
     deer: isGolden ? 1.24 : (0.92 + Math.random() * 0.22),
@@ -360,7 +370,10 @@ function spawnAnimal(species, opts = {}) {
     ram: 0.95 + Math.random() * 0.2,
     cougar: 0.96 + Math.random() * 0.18,
     turkey: 0.95 + Math.random() * 0.2,
-    bison: 1.08 + Math.random() * 0.18
+    bison: 1.08 + Math.random() * 0.18,
+    elk: 1.05 + Math.random() * 0.18,
+    raccoon: 0.9 + Math.random() * 0.22,
+    goat: 0.95 + Math.random() * 0.2
   };
 
   const maxHp = hpTable[species] || 100;
@@ -467,7 +480,7 @@ function stepFunWorld(dt, now) {
 
     // Wildlife check
     for (const a of animals.values()) {
-      if (a.state === 'dead' || a.species === 'eagle') continue;
+      if (a.state === 'dead' || a.species === 'eagle' || a.species === 'owl' || a.species === 'otter') continue;
       if (Math.hypot(a.x - trap.x, a.z - trap.z) <= 1.65) {
         triggered = true;
         trap.armed = false;
@@ -643,7 +656,7 @@ function pickWanderTarget(animal) {
 }
 
 function triggerFlee(animal, threatX, threatZ, duration) {
-  if (animal.state === 'dead' || animal.species === 'eagle') return;
+  if (animal.state === 'dead' || animal.species === 'eagle' || animal.species === 'owl') return;
   const dx = animal.x - threatX;
   const dz = animal.z - threatZ;
   let awayAngle = Math.atan2(dx, dz);
@@ -671,15 +684,15 @@ function triggerPredatorCharge(animal, targetPlayerId, duration = 9) {
 function alertWildlifeFromGunshot(gx, gz, shooterId, radiusMult = 1.0) {
   if (radiusMult <= 0.05) return;
   for (const animal of animals.values()) {
-    if (animal.state === 'dead' || animal.species === 'eagle') continue;
+    if (animal.state === 'dead' || animal.species === 'eagle' || animal.species === 'owl') continue;
     const dist = Math.hypot(animal.x - gx, animal.z - gz);
-    if (animal.species === 'bear' || animal.species === 'wolf') {
+    if (animal.species === 'bear' || animal.species === 'wolf' || animal.species === 'cougar') {
       if (dist <= 44 * radiusMult && shooterId) {
         triggerPredatorCharge(animal, shooterId, 9);
       }
       continue;
     }
-    const hearRadius = (animal.species === 'deer' || animal.species === 'moose' ? 96 : 72) * radiusMult;
+    const hearRadius = (animal.species === 'deer' || animal.species === 'moose' || animal.species === 'elk' || animal.species === 'goat' ? 96 : 72) * radiusMult;
     if (dist <= hearRadius) {
       triggerFlee(animal, gx, gz, 5.5 + Math.random() * 4.0);
     }
@@ -743,14 +756,14 @@ function stepFishing(now) {
 }
 
 function stepWildlife(dt) {
-  const counts = { deer: 0, golden: 0, rabbit: 0, bear: 0, wolf: 0, boar: 0, moose: 0, fox: 0, eagle: 0, duck: 0, ram: 0, cougar: 0, turkey: 0, bison: 0 };
+  const counts = { deer: 0, golden: 0, rabbit: 0, bear: 0, wolf: 0, boar: 0, moose: 0, fox: 0, eagle: 0, duck: 0, ram: 0, cougar: 0, turkey: 0, bison: 0, elk: 0, raccoon: 0, otter: 0, goat: 0, owl: 0 };
   const now = Date.now();
 
   for (const [id, animal] of animals.entries()) {
     if (animal.state === 'dead') {
       animal.deadTimer -= dt;
       animal.speed = 0;
-      if (animal.species === 'eagle' || animal.species === 'duck') {
+      if (animal.species === 'eagle' || animal.species === 'owl' || animal.species === 'duck') {
         const gY = Math.max(terrain.WATER_LEVEL, terrain.getHeight(animal.x, animal.z));
         if (animal.y > gY + 0.2) animal.y = Math.max(gY + 0.1, animal.y - 20 * dt);
       }
@@ -764,7 +777,7 @@ function stepWildlife(dt) {
     if (animal.species === 'deer' && animal.isGolden) counts.golden++;
     else if (counts[animal.species] !== undefined) counts[animal.species]++;
 
-    if (animal.species === 'eagle') {
+    if (animal.species === 'eagle' || animal.species === 'owl') {
       const angSpeed = (animal.speed / Math.max(20, animal.orbitRadius)) * animal.orbitDir;
       animal.orbitAngle += angSpeed * dt;
       const nx = animal.orbitCenterX + Math.cos(animal.orbitAngle) * animal.orbitRadius;
@@ -773,6 +786,40 @@ function stepWildlife(dt) {
       animal.x = nx;
       animal.z = nz;
       animal.y = animal.altitude + Math.sin(animal.orbitAngle * 2.5) * 3.5;
+      continue;
+    }
+
+    if (animal.species === 'otter') {
+      // Wild River Otters swim playfully around Emerald Pond & dart swiftly when startled!
+      animal.stateTimer -= dt;
+      const fleeing = animal.state === 'flee';
+      if (fleeing) {
+        animal.fleeTimer -= dt;
+        if (animal.fleeTimer <= 0) animal.state = 'wander';
+      }
+      const dx = animal.targetX - animal.x, dz = animal.targetZ - animal.z;
+      if (Math.hypot(dx, dz) < 2.2 || animal.stateTimer <= 0) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 6 + Math.random() * (terrain.POND_RADIUS * 0.8);
+        animal.targetX = terrain.POND_CENTER.x + Math.cos(a) * r;
+        animal.targetZ = terrain.POND_CENTER.z + Math.sin(a) * r;
+        animal.stateTimer = fleeing ? 1.8 : (3 + Math.random() * 4.5);
+      } else {
+        const desired = Math.atan2(dx, dz);
+        animal.yaw = normalizeAngle(animal.yaw + normalizeAngle(desired - animal.yaw) * Math.min(1, dt * (fleeing ? 6 : 3.5)));
+        animal.speed = fleeing ? 6.8 : 2.8;
+        animal.x += Math.sin(animal.yaw) * animal.speed * dt;
+        animal.z += Math.cos(animal.yaw) * animal.speed * dt;
+      }
+      animal.y = terrain.WATER_LEVEL + 0.03;
+      if (!fleeing) {
+        for (const p of players.values()) {
+          if (Math.hypot(p.x - animal.x, p.z - animal.z) < 11) {
+            animal.state = 'flee'; animal.fleeTimer = 5.0; animal.stateTimer = 0;
+            break;
+          }
+        }
+      }
       continue;
     }
 
@@ -825,7 +872,7 @@ function stepWildlife(dt) {
     }
 
     const isPredator = animal.species === 'bear' || animal.species === 'wolf' || animal.species === 'boar' || animal.species === 'cougar';
-    const isDeerLike = animal.species === 'deer' || animal.species === 'moose' || animal.species === 'ram' || animal.species === 'bison';
+    const isDeerLike = animal.species === 'deer' || animal.species === 'moose' || animal.species === 'ram' || animal.species === 'bison' || animal.species === 'elk' || animal.species === 'goat';
 
     // Aggressive charge AI (Bears, Wolves, Boars)
     if (isPredator && animal.state === 'charge') {
@@ -1182,7 +1229,12 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       ram: 220,
       cougar: 280,
       turkey: 115,
-      bison: 360
+      bison: 360,
+      elk: 275,
+      raccoon: 110,
+      otter: 125,
+      goat: 210,
+      owl: 230
     };
     let basePoints = baseTable[sp] || 100;
     const bonuses = [];
@@ -1755,7 +1807,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       if (!candidate || candidate.state === 'dead') continue;
       const pt = h.point || endPoint;
       const hitDist = Math.hypot((pt.x || candidate.x) - candidate.x, (pt.z || candidate.z) - candidate.z);
-      const tolerance = candidate.species === 'eagle' ? 8.5 : (candidate.species === 'bear' || candidate.species === 'moose' ? 6.2 : 5.0);
+      const tolerance = (candidate.species === 'eagle' || candidate.species === 'owl') ? 8.5 : (candidate.species === 'bear' || candidate.species === 'moose' || candidate.species === 'elk' || candidate.species === 'bison' ? 6.2 : 5.0);
       if (hitDist <= tolerance) {
         processed.add(h.animalId);
         anyAnimalHit = true;
@@ -2031,7 +2083,11 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     saveHomeEstate();
     // Snap all entities smoothly onto new terrain heights & move players to Basecamp
     for (const a of animals.values()) {
-      if (a.species !== 'eagle') a.y = terrain.getHeight(a.x, a.z);
+      if (a.species === 'duck' || a.species === 'otter') {
+        a.y = terrain.WATER_LEVEL + (a.species === 'otter' ? 0.08 : 0.16);
+      } else if (a.species !== 'eagle' && a.species !== 'owl') {
+        a.y = terrain.getHeight(a.x, a.z);
+      }
     }
     for (const v of vehicles.values()) {
       v.driverId = null; v.speed = 0; v.steer = 0;
