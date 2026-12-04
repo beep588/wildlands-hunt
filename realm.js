@@ -75,26 +75,26 @@ function rebuildTreeGrid() {
 rebuildTreeGrid();
 let fastestLap = null; // { name, time }
 
-// Population targets across all 18 wildlife species (rich living 880x880 frontier!)
+// Population targets across all 18 wildlife species (rich living 880x880 frontier, tuned for 60 FPS!)
 const CAPS = {
-  deer: 16,
-  rabbit: 16,
-  bear: 7,
-  wolf: 8,
-  boar: 8,
-  moose: 6,
-  fox: 9,
-  eagle: 7,
-  duck: 12,
-  ram: 7,
-  cougar: 5,
-  turkey: 8,
-  bison: 6,
-  elk: 8,
-  raccoon: 9,
-  otter: 7,
-  goat: 8,
-  owl: 6
+  deer: 10,
+  rabbit: 10,
+  bear: 5,
+  wolf: 5,
+  boar: 5,
+  moose: 4,
+  fox: 5,
+  eagle: 5,
+  duck: 7,
+  ram: 4,
+  cougar: 4,
+  turkey: 5,
+  bison: 4,
+  elk: 5,
+  raccoon: 5,
+  otter: 4,
+  goat: 5,
+  owl: 4
 };
 
 const TICK_RATE = 20;

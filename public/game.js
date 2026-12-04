@@ -2755,11 +2755,13 @@ function buildOwlMesh(animalData) {
 // Scene, Skybox, Terrain, Pond, Swimming Fish & 5 Forest Landmarks
 // ============================================================================
 const container = document.getElementById('game-container');
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
@@ -2811,22 +2813,22 @@ scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.85);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.mapSize.set(512, 512);
 sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 260;
-const shadowExtent = 75;
+sunLight.shadow.camera.far = 210;
+const shadowExtent = 46;
 sunLight.shadow.camera.left = -shadowExtent;
 sunLight.shadow.camera.right = shadowExtent;
 sunLight.shadow.camera.top = shadowExtent;
 sunLight.shadow.camera.bottom = -shadowExtent;
-sunLight.shadow.bias = -0.0005;
+sunLight.shadow.bias = -0.0008;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
-// Terrain Mesh (smooth 128x128 grid supporting live Pine Valley <-> Rocky Mountain Peaks switching!)
+// Terrain Mesh (smooth 96x96 grid supporting live Pine Valley <-> Rocky Mountain Peaks switching!)
 let worldObjects = T.generateWorldObjects();
 const grassTex = createGrassTexture();
-const terrainGeo = new THREE.PlaneGeometry(T.WORLD_SIZE, T.WORLD_SIZE, 144, 144);
+const terrainGeo = new THREE.PlaneGeometry(T.WORLD_SIZE, T.WORLD_SIZE, 96, 96);
 terrainGeo.rotateX(-Math.PI / 2);
 
 const posAttr = terrainGeo.attributes.position;
@@ -2982,9 +2984,9 @@ const mapLandmarkSnaps = []; // { obj, x, z, yOff, dataObj }
   mapFoliageRefs.trunkInst = trunkInst;
   mapFoliageRefs.tierMeshes = tierMeshes;
 
-  // Smooth natural river-worn boulders (subdivided & noise-sculpted, zero blocky facets!)
+  // Smooth natural river-worn boulders (low-poly sculpted, zero blocky facets!)
   const rocks = worldObjects.rocks;
-  const rockGeo = new THREE.IcosahedronGeometry(1.0, 2);
+  const rockGeo = new THREE.IcosahedronGeometry(1.0, 1);
   const rPos = rockGeo.attributes.position;
   for (let i = 0; i < rPos.count; i++) {
     const vx = rPos.getX(i), vy = rPos.getY(i), vz = rPos.getZ(i);
@@ -2993,7 +2995,7 @@ const mapLandmarkSnaps = []; // { obj, x, z, yOff, dataObj }
   }
   rockGeo.computeVertexNormals();
   const rockInst = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ map: rockTex, color: 0x9ea3a0, roughness: 0.9 }), rocks.length);
-  rockInst.castShadow = true; rockInst.receiveShadow = true;
+  rockInst.castShadow = false; rockInst.receiveShadow = true;
   for (let i = 0; i < rocks.length; i++) {
     const rk = rocks[i];
     dummy.position.set(rk.x, rk.y + rk.scale * rk.scaleY * 0.35, rk.z); dummy.rotation.set(rk.rotX, rk.rotY, rk.rotZ); dummy.scale.set(rk.scale, rk.scale * rk.scaleY, rk.scale); dummy.updateMatrix();
@@ -3008,7 +3010,7 @@ const mapLandmarkSnaps = []; // { obj, x, z, yOff, dataObj }
 
   // Smooth rounded forest shrubs
   const bushes = worldObjects.bushes;
-  const bushGeo = new THREE.IcosahedronGeometry(0.85, 2);
+  const bushGeo = new THREE.IcosahedronGeometry(0.85, 1);
   const bPos = bushGeo.attributes.position;
   for (let i = 0; i < bPos.count; i++) {
     const vx = bPos.getX(i), vy = bPos.getY(i), vz = bPos.getZ(i);
@@ -3017,7 +3019,7 @@ const mapLandmarkSnaps = []; // { obj, x, z, yOff, dataObj }
   }
   bushGeo.computeVertexNormals();
   const bushInst = new THREE.InstancedMesh(bushGeo, new THREE.MeshStandardMaterial({ map: foliageTex, color: 0xffffff, roughness: 0.92 }), bushes.length);
-  bushInst.castShadow = true; bushInst.receiveShadow = true;
+  bushInst.castShadow = false; bushInst.receiveShadow = true;
   const baseBushCol = new THREE.Color(0x4b7740);
   for (let i = 0; i < bushes.length; i++) {
     const b = bushes[i];
@@ -6284,6 +6286,8 @@ function spawnAnimalClient(aData) {
   else if (aData.species === 'owl') mesh = buildOwlMesh(aData);
   else mesh = buildRabbitMesh(aData);
 
+  // Disable per-part shadow casting on wildlife (~1,500 fewer shadow-pass draw calls/frame!)
+  mesh.traverse(o => { if (o.isMesh) o.castShadow = false; });
   mesh.position.set(aData.x, aData.y, aData.z);
   mesh.rotation.y = aData.yaw;
   scene.add(mesh);
@@ -6810,9 +6814,21 @@ socket.on('forestEvent', (evt) => {
 });
 
 socket.on('animalSpawned', spawnAnimalClient);
+function disposeObject3D(obj) {
+  if (!obj) return;
+  obj.traverse(o => {
+    if (!o.isMesh) return;
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      if (Array.isArray(o.material)) o.material.forEach(m => m && m.dispose && m.dispose());
+      else if (o.material.dispose) o.material.dispose();
+    }
+  });
+}
+
 socket.on('animalRemoved', ({ id }) => {
   const entry = animalsMap.get(id);
-  if (entry) { scene.remove(entry.mesh); animalsMap.delete(id); }
+  if (entry) { scene.remove(entry.mesh); disposeObject3D(entry.mesh); animalsMap.delete(id); }
 });
 
 socket.on('deerCallSound', (evt) => {
@@ -9247,6 +9263,21 @@ function animateHunterMesh(mesh, moveState, aiming, crouching, pitch, dt) {
 function animateAnimal(entry, dt) {
   const u = entry.mesh.userData;
   const isAirborneSpecies = entry.species === 'eagle' || entry.species === 'owl' || (entry.species === 'duck' && (entry.state === 'flee' || entry.targetPos.y > T.WATER_LEVEL + 0.5));
+  // Smart GPU Distance Culling: skip drawing & bone animation for far-away wildlife (auto-expands when scoped!)
+  const refPos = state.joined ? state.pos : camera.position;
+  const dxC = entry.targetPos.x - refPos.x;
+  const dzC = entry.targetPos.z - refPos.z;
+  const distSq = dxC * dxC + dzC * dzC;
+  const scopedNow = state.aiming && (state.inTurret || state.weapon === 'sniper' || state.weapon === 'rifle');
+  const maxDraw = scopedNow
+    ? (isAirborneSpecies ? 380 : 285)
+    : (isAirborneSpecies ? (perfCfg.animalDist + 95) : perfCfg.animalDist);
+  if (distSq > maxDraw * maxDraw) {
+    entry.mesh.visible = false;
+    entry.mesh.position.copy(entry.targetPos);
+    return;
+  }
+  entry.mesh.visible = true;
   // Velocity-guided dead-reckoning + exponential damping eliminates 10Hz network stutter!
   const ageSec = Math.min(0.14, Math.max(0, (performance.now() - (entry.lastNetMs || 0)) / 1000));
   _extrapTmp.copy(entry.targetPos);
@@ -9386,21 +9417,104 @@ function animateAnimal(entry, dt) {
 const clock = new THREE.Clock();
 let _smoothDt = 1 / 60;
 
+// ============================================================================
+// Dynamic Graphics Quality Manager & Live FPS Auto-Scaler (60 FPS Everywhere!)
+// ============================================================================
+const PERF_PRESETS = {
+  low:  { label: 'Fast', pixelRatioCap: 0.82, shadows: false, shadowInterval: 999, animalDist: 105, grassFrac: 0.45, far: 950 },
+  med:  { label: 'Med',  pixelRatioCap: 1.0,  shadows: true,  shadowInterval: 3,   animalDist: 145, grassFrac: 0.78, far: 1250 },
+  high: { label: 'High', pixelRatioCap: 1.25, shadows: true,  shadowInterval: 1,   animalDist: 210, grassFrac: 1.0,  far: 1600 }
+};
+let perfMode = localStorage.getItem('wildlands_gfx') || 'med';
+if (!PERF_PRESETS[perfMode]) perfMode = 'med';
+let perfUserPinned = !!localStorage.getItem('wildlands_gfx');
+const perfCfg = { ...PERF_PRESETS[perfMode] };
+let perfFrame = 0;
+let lastRadarMs = 0;
+let lastHudTickMs = 0;
+let fpsAccumFrames = 0;
+let fpsLastSampleMs = performance.now();
+let currentFps = 60;
+let lowFpsStreak = 0;
+const perfPillEl = document.getElementById('perf-pill');
+const fpsLabelEl = document.getElementById('fps-label');
+
+function applyPerfMode(mode, fromUser = false) {
+  if (!PERF_PRESETS[mode]) mode = 'med';
+  perfMode = mode;
+  Object.assign(perfCfg, PERF_PRESETS[mode]);
+  if (fromUser) {
+    perfUserPinned = true;
+    try { localStorage.setItem('wildlands_gfx', mode); } catch (_) {}
+  }
+  const dpr = Math.min(window.devicePixelRatio || 1, perfCfg.pixelRatioCap);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.shadowMap.enabled = perfCfg.shadows;
+  sunLight.castShadow = perfCfg.shadows;
+  if (perfCfg.shadows) renderer.shadowMap.needsUpdate = true;
+  if (mapFoliageRefs.grassInst && mapFoliageRefs.grassCoords.length) {
+    mapFoliageRefs.grassInst.count = Math.max(200, Math.floor(mapFoliageRefs.grassCoords.length * perfCfg.grassFrac));
+  }
+  if (extraDetailRefs.fernInst && extraDetailRefs.fernCoords.length) {
+    extraDetailRefs.fernInst.count = Math.max(40, Math.floor(extraDetailRefs.fernCoords.length * perfCfg.grassFrac));
+  }
+  if (extraDetailRefs.flowerInst && extraDetailRefs.flowerCoords.length) {
+    extraDetailRefs.flowerInst.count = Math.max(120, Math.floor(extraDetailRefs.flowerCoords.length * perfCfg.grassFrac));
+  }
+  camera.far = perfCfg.far;
+  camera.updateProjectionMatrix();
+  if (fpsLabelEl) fpsLabelEl.textContent = `${currentFps} FPS • ${perfCfg.label}`;
+}
+applyPerfMode(perfMode, false);
+if (perfPillEl) {
+  perfPillEl.addEventListener('click', () => {
+    const next = perfMode === 'med' ? 'low' : (perfMode === 'low' ? 'high' : 'med');
+    applyPerfMode(next, true);
+    showScorePopup(`⚡ Graphics Mode: ${PERF_PRESETS[next].label.toUpperCase()} (${next === 'low' ? 'Max FPS • Shadows Off' : (next === 'med' ? 'Balanced 60 FPS' : 'Full Shadows & Detail')})`);
+  });
+}
+
 function animate() {
   requestAnimationFrame(animate);
   try {
+  perfFrame++;
   const rawDt = Math.min(0.045, Math.max(0.001, clock.getDelta()));
   _smoothDt = THREE.MathUtils.lerp(_smoothDt, rawDt, 0.35);
   const dt = _smoothDt;
   const elapsed = clock.elapsedTime;
 
-  // Pond water waves & swimming ambient fish
-  const wPos = waterGeo.attributes.position;
-  for (let i = 0; i < wPos.count; i++) {
-    const wx = wPos.getX(i), wz = wPos.getZ(i);
-    wPos.setY(i, Math.sin(wx * 0.25 + elapsed * 1.9) * 0.055 + Math.cos(wz * 0.28 + elapsed * 1.5) * 0.045);
+  // Live FPS Counter & Automatic Performance Protection (auto-switches to Fast if laptop FPS < 34!)
+  fpsAccumFrames++;
+  const _fpsNow = performance.now();
+  if (_fpsNow - fpsLastSampleMs >= 1000) {
+    currentFps = Math.min(144, Math.round((fpsAccumFrames * 1000) / (_fpsNow - fpsLastSampleMs)));
+    fpsAccumFrames = 0;
+    fpsLastSampleMs = _fpsNow;
+    if (fpsLabelEl) fpsLabelEl.textContent = `${currentFps} FPS • ${perfCfg.label}`;
+    if (state.joined && !perfUserPinned && perfMode !== 'low') {
+      if (currentFps < 34) {
+        lowFpsStreak++;
+        if (lowFpsStreak >= 3) {
+          applyPerfMode('low', false);
+          showScorePopup('⚡ Auto-switched to FAST Graphics for smooth FPS! (Click ⚡ FPS pill to change)');
+        }
+      } else {
+        lowFpsStreak = 0;
+      }
+    }
   }
-  wPos.needsUpdate = true;
+
+  // Pond water waves (throttled every 3rd frame & only when near pond!) & swimming ambient fish
+  const _wRef = state.joined ? state.pos : camera.position;
+  if (perfFrame % 3 === 0 && Math.hypot(_wRef.x - T.POND_CENTER.x, _wRef.z - T.POND_CENTER.z) < 135) {
+    const wPos = waterGeo.attributes.position;
+    for (let i = 0; i < wPos.count; i++) {
+      const wx = wPos.getX(i), wz = wPos.getZ(i);
+      wPos.setY(i, Math.sin(wx * 0.25 + elapsed * 1.9) * 0.055 + Math.cos(wz * 0.28 + elapsed * 1.5) * 0.045);
+    }
+    wPos.needsUpdate = true;
+  }
 
   for (let i = 0; i < pondFish.length; i++) {
     const pf = pondFish[i];
@@ -10081,43 +10195,45 @@ function animate() {
           sound.playGeeseMigration();
         }
       }
-      for (let i = 0; i < migrationBirds.length; i++) {
-        const mb = migrationBirds[i];
-        if (!mb.alive) {
-          mb.respawnTimer -= dt;
-          if (mb.respawnTimer <= 0) mb.alive = true;
-          dummy.position.set(0, -200, 0); dummy.scale.setScalar(0.001); dummy.updateMatrix();
+      if (perfFrame % 2 === 0) {
+        for (let i = 0; i < migrationBirds.length; i++) {
+          const mb = migrationBirds[i];
+          if (!mb.alive) {
+            mb.respawnTimer -= dt * 2;
+            if (mb.respawnTimer <= 0) mb.alive = true;
+            dummy.position.set(0, -200, 0); dummy.scale.setScalar(0.001); dummy.updateMatrix();
+            migBodyInst.setMatrixAt(i, dummy.matrix);
+            migLeftWingInst.setMatrixAt(i, dummy.matrix);
+            migRightWingInst.setMatrixAt(i, dummy.matrix);
+            continue;
+          }
+          const fl = migrationFlocks[mb.flockIdx];
+          const cy = Math.cos(fl.yaw), sy = Math.sin(fl.yaw);
+          const wx = fl.x + mb.localX * cy + mb.localZ * sy;
+          const wz = fl.z - mb.localX * sy + mb.localZ * cy;
+          const wy = fl.alt + mb.localY + Math.sin(elapsed * 1.4 + mb.phase) * 1.1;
+          mb.wx = wx; mb.wy = wy; mb.wz = wz;
+
+          const flap = Math.sin(elapsed * mb.flapSpd + mb.phase) * 0.58;
+          dummy.position.set(wx, wy, wz);
+          dummy.rotation.order = 'YXZ';
+          dummy.rotation.set(0, fl.yaw, 0);
+          dummy.scale.setScalar(1.0);
+          dummy.updateMatrix();
           migBodyInst.setMatrixAt(i, dummy.matrix);
+
+          dummy.rotation.set(0, fl.yaw, flap);
+          dummy.updateMatrix();
           migLeftWingInst.setMatrixAt(i, dummy.matrix);
+
+          dummy.rotation.set(0, fl.yaw, -flap);
+          dummy.updateMatrix();
           migRightWingInst.setMatrixAt(i, dummy.matrix);
-          continue;
         }
-        const fl = migrationFlocks[mb.flockIdx];
-        const cy = Math.cos(fl.yaw), sy = Math.sin(fl.yaw);
-        const wx = fl.x + mb.localX * cy + mb.localZ * sy;
-        const wz = fl.z - mb.localX * sy + mb.localZ * cy;
-        const wy = fl.alt + mb.localY + Math.sin(elapsed * 1.4 + mb.phase) * 1.1;
-        mb.wx = wx; mb.wy = wy; mb.wz = wz;
-
-        const flap = Math.sin(elapsed * mb.flapSpd + mb.phase) * 0.58;
-        dummy.position.set(wx, wy, wz);
-        dummy.rotation.order = 'YXZ';
-        dummy.rotation.set(0, fl.yaw, 0);
-        dummy.scale.setScalar(1.0);
-        dummy.updateMatrix();
-        migBodyInst.setMatrixAt(i, dummy.matrix);
-
-        dummy.rotation.set(0, fl.yaw, flap);
-        dummy.updateMatrix();
-        migLeftWingInst.setMatrixAt(i, dummy.matrix);
-
-        dummy.rotation.set(0, fl.yaw, -flap);
-        dummy.updateMatrix();
-        migRightWingInst.setMatrixAt(i, dummy.matrix);
+        migBodyInst.instanceMatrix.needsUpdate = true;
+        migLeftWingInst.instanceMatrix.needsUpdate = true;
+        migRightWingInst.instanceMatrix.needsUpdate = true;
       }
-      migBodyInst.instanceMatrix.needsUpdate = true;
-      migLeftWingInst.instanceMatrix.needsUpdate = true;
-      migRightWingInst.instanceMatrix.needsUpdate = true;
     }
     if (butterflyInst) {
       for (let i = 0; i < butterflies.length; i++) {
@@ -10306,12 +10422,12 @@ function animate() {
     // Animate Rocky Mountain Whitewater River flowing texture, 120 GPU-instanced foam crests & moored raft!
     if (state.mapId === 'rocky') {
       if (riverWaterTex) riverWaterTex.offset.y -= dt * 1.45;
-      if (riverFoamInst && T.getRockyRiverSamples) {
+      if (riverFoamInst && T.getRockyRiverSamples && perfFrame % 2 === 0 && (state.inRaft || Math.hypot(state.pos.x - 155, state.pos.z - 15) < 250)) {
         const rSamps = T.getRockyRiverSamples();
         const maxIdx = rSamps.length - 1;
         for (let i = 0; i < riverFoamItems.length; i++) {
           const fm = riverFoamItems[i];
-          fm.t = (fm.t + fm.speed * dt) % 1.0;
+          fm.t = (fm.t + fm.speed * dt * 2) % 1.0;
           const fIdx = fm.t * maxIdx;
           const i0 = Math.floor(fIdx), i1 = Math.min(maxIdx, i0 + 1), frac = fIdx - i0;
           const s0 = rSamps[i0], s1 = rSamps[i1];
@@ -10340,11 +10456,14 @@ function animate() {
       const gs = GEYSERS[i];
       gs.mistTimer -= dt;
       if (gs.mistTimer <= 0) {
-        gs.mistTimer = 0.24;
-        const m = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.4, depthWrite: false }));
-        m.position.set(gs.x + (Math.random() - 0.5) * 0.7, gs.y + 0.75, gs.z + (Math.random() - 0.5) * 0.7);
-        scene.add(m);
-        gunSmokePuffs.push({ mesh: m, vel: new THREE.Vector3((Math.random() - 0.5) * 0.4, 3.2 + Math.random() * 1.8, (Math.random() - 0.5) * 0.4), life: 1.1, maxLife: 1.1 });
+        gs.mistTimer = 0.45;
+        const gdx = gs.x - state.pos.x, gdz = gs.z - state.pos.z;
+        if (gdx * gdx + gdz * gdz < 85 * 85) {
+          const m = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.4, depthWrite: false }));
+          m.position.set(gs.x + (Math.random() - 0.5) * 0.7, gs.y + 0.75, gs.z + (Math.random() - 0.5) * 0.7);
+          scene.add(m);
+          gunSmokePuffs.push({ mesh: m, vel: new THREE.Vector3((Math.random() - 0.5) * 0.4, 3.2 + Math.random() * 1.8, (Math.random() - 0.5) * 0.4), life: 1.1, maxLife: 1.1 });
+        }
       }
     }
     for (let i = fireworks.length - 1; i >= 0; i--) {
@@ -10653,11 +10772,17 @@ function animate() {
       linePos.needsUpdate = true;
     }
 
-    updateCompassAndZone();
-    updateBuildGhost();
-    renderRadar(elapsed);
-
     const nowMs = performance.now();
+    if (nowMs - lastHudTickMs >= 100) {
+      lastHudTickMs = nowMs;
+      updateCompassAndZone();
+    }
+    updateBuildGhost();
+    if (nowMs - lastRadarMs >= 66) {
+      lastRadarMs = nowMs;
+      renderRadar(elapsed);
+    }
+
     if (nowMs - state.lastNetSend >= 50) {
       state.lastNetSend = nowMs;
       socket.emit('playerMove', {
@@ -10698,8 +10823,8 @@ function animate() {
     rainLines.position.set(base.x, base.y, base.z);
   }
 
-  // Supply Crate Rising Orange Signal Flare Smoke
-  if (supplyCrateData && Math.random() < dt * 7) {
+  // Supply Crate Rising Orange Signal Flare Smoke (distance-culled!)
+  if (supplyCrateData && Math.random() < dt * 3 && Math.hypot(supplyCrateData.x - state.pos.x, supplyCrateData.z - state.pos.z) < 145) {
     const fl = new THREE.Mesh(gunSmokeGeo, new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.48, depthWrite: false }));
     fl.position.set(supplyCrateData.x + (Math.random() - 0.5) * 0.6, supplyCrateData.y + 1.2, supplyCrateData.z + (Math.random() - 0.5) * 0.6);
     scene.add(fl);
@@ -10920,6 +11045,9 @@ function animate() {
     else { ip.vel.y -= 13.5 * dt; ip.mesh.position.addScaledVector(ip.vel, dt); ip.mesh.material.opacity = ip.life / ip.maxLife; }
   }
 
+  if (perfCfg.shadows && perfFrame % perfCfg.shadowInterval === 0) {
+    renderer.shadowMap.needsUpdate = true;
+  }
   renderer.render(scene, camera);
   } catch (err) {
     console.error('Frame error:', err);
