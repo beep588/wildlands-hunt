@@ -1056,6 +1056,11 @@ function serializeAnimalFull(a) {
   };
 }
 
+const VIP_BOLT200_EMAILS = new Set(['kyleeerie588@gmail.com']);
+function hasBolt200Unlocked(p) {
+  return !!p && ((p.score || 0) >= 5000 || VIP_BOLT200_EMAILS.has(String(p.email || '').trim().toLowerCase()));
+}
+
 function serializePlayer(p) {
   return {
     id: p.id, name: p.name, color: p.color,
@@ -1066,6 +1071,7 @@ function serializePlayer(p) {
     medkits: p.medkits ?? 2,
     traps: p.traps ?? 3,
     safeMode: !!p.safeMode,
+    bolt200Unlocked: hasBolt200Unlocked(p),
     outfit: p.outfit || 'default',
     coins: Math.round(p.coins || 0),
     wood: Math.round(p.wood || 0),
@@ -1229,7 +1235,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     player.crouching = !!data.crouching;
     if (['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer', 'camera'].includes(data.weapon)) {
       player.weapon = data.weapon;
-    } else if (data.weapon === 'bolt200' && (player.score || 0) >= 5000) {
+    } else if (data.weapon === 'bolt200' && hasBolt200Unlocked(player)) {
       player.weapon = 'bolt200';
     }
   };
@@ -1489,7 +1495,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const player = players.get(socket.id);
     if (!player || !data) return;
 
-    if (data.weapon === 'bolt200' && (player.score || 0) < 5000) {
+    if (data.weapon === 'bolt200' && !hasBolt200Unlocked(player)) {
       socket.emit('buildFeedback', { ok: false, message: '🔒 APEX 200-BOLT VOLLEY requires 5,000+ Points to unlock!' });
       return;
     }

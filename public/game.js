@@ -4634,7 +4634,7 @@ function cancelFishing() {
 
 function updateBolt200UnlockUI(newScore, announce = true) {
   if (typeof newScore === 'number') state.score = newScore;
-  const unlocked = (state.score || 0) >= 5000;
+  const unlocked = !!state.vipBolt200 || (state.score || 0) >= 5000;
   const slotEl = document.getElementById('bolt200-slot');
   if (slotEl) {
     slotEl.classList.toggle('locked', !unlocked);
@@ -4652,7 +4652,7 @@ function updateBolt200UnlockUI(newScore, announce = true) {
 function switchWeapon(w) {
   if (!WEAPONS[w] || state.weapon === w) return;
   const unlockReq = WEAPONS[w].unlockScore;
-  if (unlockReq && (state.score || 0) < unlockReq) {
+  if (unlockReq && !state.vipBolt200 && (state.score || 0) < unlockReq) {
     showScorePopup(`🔒 LOCKED — Reach ${unlockReq.toLocaleString()}+ Points for APEX 200-BOLT VOLLEY! (${Math.round(state.score || 0).toLocaleString()} pts)`);
     return;
   }
@@ -5195,6 +5195,7 @@ socket.on('worldInit', (data) => {
 
   state.coins = typeof data.self.coins === 'number' ? data.self.coins : 250;
   state.score = typeof data.self.score === 'number' ? data.self.score : 0;
+  state.vipBolt200 = !!data.self.bolt200Unlocked;
   updateBolt200UnlockUI(state.score, false);
   state.outfit = data.self.outfit || 'default';
   state.ownedItems = Array.isArray(data.ownedItems) ? data.ownedItems : [];
@@ -6767,7 +6768,7 @@ window.addEventListener('wheel', (e) => {
     cycleBuildPiece(e.deltaY > 0 ? 1 : -1);
     return;
   }
-  const order = (state.score || 0) >= 5000
+  const order = (state.vipBolt200 || (state.score || 0) >= 5000)
     ? ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer', 'camera', 'bolt200']
     : ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer', 'camera'];
   const next = (order.indexOf(state.weapon) + (e.deltaY > 0 ? 1 : -1) + order.length) % order.length;
