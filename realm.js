@@ -17,7 +17,7 @@ function getNextDayResetMs(dateObj = new Date()) {
 }
 
 function createRealm(config, shared) {
-  const { io, persistPlayerProgress, sanitizeText, getFleetSummary, loadHomeData, saveHomeData } = shared;
+  const { io, persistPlayerProgress, sanitizeText, getFleetSummary, loadHomeData, saveHomeData, getClanMeta, areAllies, broadcastClanChat } = shared;
   const realmId = config.id;
   const realmRoom = 'realm:' + realmId;
   const realmName = config.name;
@@ -172,6 +172,8 @@ function getLeaderboard() {
       .map(p => ({
         id: p.id,
         name: p.name,
+        clanTag: p.clanTag || '',
+        clanColor: p.clanColor || '',
         color: p.color,
         score: p.dailyScore || 0,
         totalScore: p.score || 0,
@@ -183,6 +185,8 @@ function getLeaderboard() {
     .map(p => ({
       id: p.id,
       name: p.name,
+      clanTag: p.clanTag || '',
+      clanColor: p.clanColor || '',
       color: p.color,
       score: p.score || 0,
       totalScore: p.score || 0,
@@ -1114,6 +1118,7 @@ function hasBolt200Unlocked(p) {
 function serializePlayer(p) {
   return {
     id: p.id, name: p.name, color: p.color,
+    clanTag: p.clanTag || '', clanColor: p.clanColor || '',
     x: Math.round(p.x * 100) * 0.01, y: Math.round(p.y * 100) * 0.01, z: Math.round(p.z * 100) * 0.01,
     yaw: Math.round(p.yaw * 1000) * 0.001, pitch: Math.round(p.pitch * 1000) * 0.001,
     state: p.state, aiming: !!p.aiming, crouching: !!p.crouching,
@@ -1643,6 +1648,8 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       const dist = Math.round(Math.hypot(player.x - victim.x, player.z - victim.z));
       if (player.safeMode || victim.safeMode) {
         socket.emit('buildFeedback', { ok: false, message: victim.safeMode ? `${victim.name} is in Safe Mode (Protected)!` : 'Safe Mode ON — Press [P] to turn off Safe Mode for PvP!' });
+      } else if (typeof areAllies === 'function' && areAllies(player.email, victim.email)) {
+        socket.emit('buildFeedback', { ok: false, message: `🤝 Friendly Fire Protected — ${victim.name} is your Friend or Clanmate!` });
       } else if (isInSafeZone(player.x, player.z) || isInSafeZone(victim.x, victim.z) || now < (victim.spawnShieldUntil || 0)) {
         socket.emit('buildFeedback', { ok: false, message: 'Camp Safe Zone / Spawn Protection — Step outside camp for PvP!' });
       } else {
@@ -2179,10 +2186,22 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const text = sanitizeText(data.text, 160);
     if (!text) return;
 
+    // /c <msg> sends cross-server Clan Chat!
+    if ((text.startsWith('/c ') || text.startsWith('/clan ')) && typeof broadcastClanChat === 'function') {
+      if (!player.clanTag) {
+        socket.emit('buildFeedback', { ok: false, message: 'Join or create a Clan first! Press [F] to open Social.' });
+        return;
+      }
+      const clanMsg = text.replace(/^\/(clan|c)\s+/i, '').trim();
+      if (clanMsg) broadcastClanChat(player.clanTag, player.name, player.clanColor || player.color, clanMsg);
+      return;
+    }
+
+    const displayName = player.clanTag ? `[${player.clanTag}] ${player.name}` : player.name;
     broadcastChat({
       id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       system: false, senderId: player.id,
-      name: player.name, color: player.color,
+      name: displayName, color: player.clanColor || player.color,
       text, timestamp: Date.now()
     });
   };
@@ -2215,8 +2234,10 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const startingCoins = typeof userRec.coins === 'number'
       ? userRec.coins
       : Math.max(250, Math.round((userRec.score || 0) * 0.25));
+    const cm = typeof getClanMeta === 'function' ? getClanMeta(userRec.email) : { clanTag: '', clanColor: '' };
     const player = {
       id: socket.id, email: userRec.email, name, color,
+      clanTag: cm.clanTag || '', clanColor: cm.clanColor || '',
       x: spawn.x, y: spawn.y, z: spawn.z,
       yaw: Math.atan2(terrain.POND_CENTER.x - spawn.x, terrain.POND_CENTER.z - spawn.z),
       pitch: 0, state: 'idle', aiming: false, crouching: false,
@@ -2381,6 +2402,24 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     if (fn) fn(socket, data);
   }
 
+  function updatePlayerClan(socketId, clanTag, clanColor) {
+    const p = players.get(socketId);
+    if (!p) return;
+    p.clanTag = clanTag || '';
+    p.clanColor = clanColor || '';
+    roomEmit('playerClanUpdated', { id: p.id, name: p.name, clanTag: p.clanTag, clanColor: p.clanColor });
+    roomEmit('leaderboard', getLeaderboard());
+  }
+
+  function getOnlineHunters(excludeSocketId) {
+    const res = [];
+    for (const p of players.values()) {
+      if (p.id === excludeSocketId) continue;
+      res.push({ id: p.id, email: p.email, name: p.name, clanTag: p.clanTag || '', score: p.score || 0 });
+    }
+    return res;
+  }
+
   const api = {
     id: realmId,
     name: realmName,
@@ -2397,7 +2436,9 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     leaveSocket,
     dispatch,
     step,
-    checkDailyReset
+    checkDailyReset,
+    updatePlayerClan,
+    getOnlineHunters
   };
   return api;
 }

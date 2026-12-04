@@ -4827,6 +4827,292 @@ if (serverRegionsEl) {
 }
 fetchServerList();
 
+// === FRIENDS & CLANS SOCIAL MODAL ([F] key or Top Bar Pill) ===
+const socialBtnEl = document.getElementById('social-btn');
+const socialBadgeEl = document.getElementById('social-badge');
+const socialModalEl = document.getElementById('social-modal');
+const socialCloseBtn = document.getElementById('social-close-btn');
+const socialRefreshBtn = document.getElementById('social-refresh-btn');
+const socialMsgEl = document.getElementById('social-msg');
+const socialTabsEl = document.getElementById('social-tabs');
+const socialBodyEl = document.getElementById('social-body');
+
+let socialTab = 'friends';
+let selectedClanColor = '#f59e0b';
+let socialData = { friends: [], requests: [], myClan: null, topClans: [], serverHunters: [], clanTag: '' };
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function updateSocialBadge() {
+  if (!socialBadgeEl) return;
+  const reqCount = (socialData.requests || []).length;
+  socialBadgeEl.textContent = String(reqCount);
+  socialBadgeEl.classList.toggle('hidden', reqCount <= 0);
+}
+
+function renderSocialModal() {
+  if (!socialBodyEl) return;
+  socialBodyEl.innerHTML = '';
+
+  if (socialTab === 'friends') {
+    // 1. Add Friend bar
+    const addRow = document.createElement('form');
+    addRow.className = 'social-form-row';
+    addRow.innerHTML = `
+      <input type="text" class="social-input" id="friend-add-input" placeholder="Enter Hunter Name or Email to add friend..." maxlength="64" />
+      <button type="submit" class="social-btn-sm green">+ Send Friend Request</button>
+    `;
+    addRow.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = addRow.querySelector('#friend-add-input');
+      const q = inp ? inp.value.trim() : '';
+      if (q) { socket.emit('friendAdd', { query: q }); inp.value = ''; }
+    });
+    socialBodyEl.appendChild(addRow);
+
+    // 2. Incoming Friend Requests
+    if (socialData.requests && socialData.requests.length) {
+      const t = document.createElement('div');
+      t.className = 'social-section-title';
+      t.textContent = `Incoming Friend Requests (${socialData.requests.length})`;
+      socialBodyEl.appendChild(t);
+      const list = document.createElement('div');
+      list.className = 'social-list';
+      socialData.requests.forEach(r => {
+        const row = document.createElement('div');
+        row.className = 'social-row';
+        row.innerHTML = `
+          <div class="social-row-left">
+            ${r.clanTag ? `<span class="clan-tag-pill">[${escapeHtml(r.clanTag)}]</span>` : ''}
+            <b>${escapeHtml(r.name)}</b>
+            <span style="font-size:11.5px;color:#94a3b8">${r.score.toLocaleString()} pts</span>
+          </div>
+          <div class="social-row-actions">
+            <button type="button" class="social-btn-sm green" data-act="accept">✓ Accept</button>
+            <button type="button" class="social-btn-sm danger" data-act="decline">✕</button>
+          </div>
+        `;
+        row.querySelector('[data-act="accept"]').addEventListener('click', () => socket.emit('friendRespond', { email: r.email, accept: true }));
+        row.querySelector('[data-act="decline"]').addEventListener('click', () => socket.emit('friendRespond', { email: r.email, accept: false }));
+        list.appendChild(row);
+      });
+      socialBodyEl.appendChild(list);
+    }
+
+    // 3. Friends List
+    const ft = document.createElement('div');
+    ft.className = 'social-section-title';
+    const onlineF = (socialData.friends || []).filter(f => f.online).length;
+    ft.textContent = `Friends (${onlineF} online / ${(socialData.friends || []).length} total)`;
+    socialBodyEl.appendChild(ft);
+
+    const flist = document.createElement('div');
+    flist.className = 'social-list';
+    if (!socialData.friends || !socialData.friends.length) {
+      flist.innerHTML = '<div style="font-size:12.5px;color:#94a3b8;padding:10px 4px">No friends yet! Add a friend by their Hunter Name or Email above — once friends, you can join each other\'s server or visit their Home Land!</div>';
+    } else {
+      socialData.friends.forEach(f => {
+        const row = document.createElement('div');
+        row.className = 'social-row';
+        row.innerHTML = `
+          <div class="social-row-left">
+            <span class="social-dot ${f.online ? 'on' : ''}"></span>
+            ${f.clanTag ? `<span class="clan-tag-pill" style="border-color:${escapeHtml(f.clanColor || '#f59e0b')}">[${escapeHtml(f.clanTag)}]</span>` : ''}
+            <div>
+              <div style="font-weight:800;font-size:13px">${escapeHtml(f.name)}</div>
+              <div style="font-size:11px;color:#94a3b8">${f.online ? `🟢 ${escapeHtml(f.serverName)}` : 'Offline'} • ${f.score.toLocaleString()} pts</div>
+            </div>
+          </div>
+          <div class="social-row-actions">
+            ${f.online ? `<button type="button" class="social-btn-sm" data-act="join">${f.serverMode === 'home' ? '🏡 Visit Home' : '🌐 Join Server'}</button>` : ''}
+            <button type="button" class="social-btn-sm danger" data-act="remove" title="Remove Friend">Remove</button>
+          </div>
+        `;
+        const jBtn = row.querySelector('[data-act="join"]');
+        if (jBtn) jBtn.addEventListener('click', () => { toggleSocialModal(false); socket.emit('joinFriend', { email: f.email }); });
+        row.querySelector('[data-act="remove"]').addEventListener('click', () => socket.emit('friendRemove', { email: f.email }));
+        flist.appendChild(row);
+      });
+    }
+    socialBodyEl.appendChild(flist);
+  } else if (socialTab === 'clans') {
+    // 1. My Clan OR Create Clan Card
+    if (socialData.myClan) {
+      const c = socialData.myClan;
+      const hero = document.createElement('div');
+      hero.className = 'clan-card-hero';
+      hero.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="clan-tag-pill" style="font-size:13px;border-color:${escapeHtml(c.color)};color:${escapeHtml(c.color)}">[${escapeHtml(c.tag)}]</span>
+            <div>
+              <div style="font-size:15px;font-weight:800;color:#fff">${escapeHtml(c.name)}</div>
+              <div style="font-size:11.5px;color:#cbd5e1">${c.members.length} Members • 🏆 ${c.totalScore.toLocaleString()} Combined Clan Points • 🤝 Friendly-Fire Protected</div>
+            </div>
+          </div>
+          <button type="button" class="social-btn-sm danger" id="clan-leave-btn">Leave Clan</button>
+        </div>
+        <form class="social-form-row" id="clan-chat-form">
+          <input type="text" class="social-input" id="clan-chat-input" placeholder="Message all [${escapeHtml(c.tag)}] clanmates across every server (or type /c in chat)..." maxlength="150" />
+          <button type="submit" class="social-btn-sm purple">Send Clan Chat</button>
+        </form>
+      `;
+      hero.querySelector('#clan-leave-btn').addEventListener('click', () => socket.emit('clanLeave'));
+      hero.querySelector('#clan-chat-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const inp = hero.querySelector('#clan-chat-input');
+        const txt = inp ? inp.value.trim() : '';
+        if (txt) { socket.emit('clanChat', { text: txt }); inp.value = ''; }
+      });
+      const mList = document.createElement('div');
+      mList.className = 'social-list';
+      c.members.forEach(m => {
+        const mr = document.createElement('div');
+        mr.className = 'social-row';
+        mr.innerHTML = `
+          <div class="social-row-left">
+            <span class="social-dot ${m.online ? 'on' : ''}"></span>
+            <b>${escapeHtml(m.name)}</b> ${m.isLeader ? '<span class="clan-tag-pill">👑 Leader</span>' : ''}
+            <span style="font-size:11px;color:#94a3b8">${m.online ? escapeHtml(m.serverName) : 'Offline'}</span>
+          </div>
+          <span style="font-size:12px;font-weight:700;color:#fbbf24">${m.score.toLocaleString()} pts</span>
+        `;
+        mList.appendChild(mr);
+      });
+      hero.appendChild(mList);
+      socialBodyEl.appendChild(hero);
+    } else {
+      const form = document.createElement('form');
+      form.className = 'clan-card-hero';
+      const swatches = ['#f59e0b', '#ef4444', '#38bdf8', '#10b981', '#a855f7', '#ec4899', '#eab308'];
+      form.innerHTML = `
+        <div style="font-size:14px;font-weight:800;color:#f3e8ff">🛡 Create Your Own Hunting Clan</div>
+        <div class="social-form-row">
+          <input type="text" class="social-input" id="clan-tag-input" placeholder="Tag (2–5 chars, e.g. APEX)" maxlength="5" style="max-width:165px;text-transform:uppercase" />
+          <input type="text" class="social-input" id="clan-name-input" placeholder="Clan Name (e.g. Timber Wolves)" maxlength="20" />
+          <button type="submit" class="social-btn-sm purple">+ Create Clan</button>
+        </div>
+        <div class="clan-color-row">
+          <span style="font-size:11.5px;color:#cbd5e1;margin-right:4px">Clan Color:</span>
+          ${swatches.map(col => `<span class="clan-swatch ${col === selectedClanColor ? 'active' : ''}" data-col="${col}" style="background:${col}"></span>`).join('')}
+        </div>
+      `;
+      form.querySelectorAll('.clan-swatch').forEach(sw => {
+        sw.addEventListener('click', () => {
+          selectedClanColor = sw.dataset.col;
+          form.querySelectorAll('.clan-swatch').forEach(s => s.classList.toggle('active', s === sw));
+        });
+      });
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const tag = (form.querySelector('#clan-tag-input').value || '').trim();
+        const name = (form.querySelector('#clan-name-input').value || '').trim();
+        socket.emit('clanCreate', { tag, name, color: selectedClanColor });
+      });
+      socialBodyEl.appendChild(form);
+    }
+
+    // 2. Top Clans Leaderboard
+    const ct = document.createElement('div');
+    ct.className = 'social-section-title';
+    ct.textContent = `Top Hunting Clans (${(socialData.topClans || []).length})`;
+    socialBodyEl.appendChild(ct);
+    const clist = document.createElement('div');
+    clist.className = 'social-list';
+    if (!socialData.topClans || !socialData.topClans.length) {
+      clist.innerHTML = '<div style="font-size:12.5px;color:#94a3b8;padding:8px 4px">No clans created yet — be the first to start a Hunting Clan above!</div>';
+    } else {
+      socialData.topClans.forEach((c, idx) => {
+        const isMine = socialData.myClan && socialData.myClan.tag === c.tag;
+        const row = document.createElement('div');
+        row.className = 'social-row';
+        row.innerHTML = `
+          <div class="social-row-left">
+            <span style="font-size:12px;color:#94a3b8;width:20px">#${idx + 1}</span>
+            <span class="clan-tag-pill" style="border-color:${escapeHtml(c.color)};color:${escapeHtml(c.color)}">[${escapeHtml(c.tag)}]</span>
+            <div>
+              <div style="font-weight:800;font-size:13px">${escapeHtml(c.name)}</div>
+              <div style="font-size:11px;color:#94a3b8">${c.memberCount} Members (${c.onlineCount} online) • 🏆 ${c.totalScore.toLocaleString()} pts</div>
+            </div>
+          </div>
+          <div class="social-row-actions">
+            ${isMine ? '<span class="clan-tag-pill">✓ Your Clan</span>' : '<button type="button" class="social-btn-sm green" data-act="join">Join Clan</button>'}
+          </div>
+        `;
+        const jb = row.querySelector('[data-act="join"]');
+        if (jb) jb.addEventListener('click', () => socket.emit('clanJoin', { tag: c.tag }));
+        clist.appendChild(row);
+      });
+    }
+    socialBodyEl.appendChild(clist);
+  } else {
+    // 3. Hunters currently in this server
+    const nt = document.createElement('div');
+    nt.className = 'social-section-title';
+    nt.textContent = `Other Hunters in This Server (${(socialData.serverHunters || []).length})`;
+    socialBodyEl.appendChild(nt);
+    const nlist = document.createElement('div');
+    nlist.className = 'social-list';
+    if (!socialData.serverHunters || !socialData.serverHunters.length) {
+      nlist.innerHTML = '<div style="font-size:12.5px;color:#94a3b8;padding:10px 4px">No other hunters in this server right now. Switch to another Public server [L] or add friends by name/email in the Friends tab!</div>';
+    } else {
+      socialData.serverHunters.forEach(h => {
+        const row = document.createElement('div');
+        row.className = 'social-row';
+        row.innerHTML = `
+          <div class="social-row-left">
+            <span class="social-dot on"></span>
+            ${h.clanTag ? `<span class="clan-tag-pill">[${escapeHtml(h.clanTag)}]</span>` : ''}
+            <b>${escapeHtml(h.name)}</b>
+            <span style="font-size:11.5px;color:#94a3b8">${h.score.toLocaleString()} pts</span>
+          </div>
+          <div class="social-row-actions">
+            ${h.isFriend ? '<span class="clan-tag-pill">✓ Friend</span>' : '<button type="button" class="social-btn-sm green" data-act="add">+ Add Friend</button>'}
+          </div>
+        `;
+        const ab = row.querySelector('[data-act="add"]');
+        if (ab) ab.addEventListener('click', () => socket.emit('friendAdd', { query: h.name }));
+        nlist.appendChild(row);
+      });
+    }
+    socialBodyEl.appendChild(nlist);
+  }
+}
+
+function toggleSocialModal(forceOpen) {
+  if (!state.joined) return;
+  const open = typeof forceOpen === 'boolean' ? forceOpen : !state.socialOpen;
+  state.socialOpen = open;
+  if (socialModalEl) socialModalEl.classList.toggle('hidden', !open);
+  if (open) {
+    if (state.shopOpen) { state.shopOpen = false; if (shopModalEl) shopModalEl.classList.add('hidden'); }
+    if (state.serverModalOpen) { state.serverModalOpen = false; if (serverModalEl) serverModalEl.classList.add('hidden'); }
+    state.aiming = false; state.rmbAiming = false; state.bowDrawing = false; state.lmbHeld = false;
+    Object.keys(keys).forEach(k => (keys[k] = false));
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (socialMsgEl) socialMsgEl.classList.add('hidden');
+    socket.emit('socialSync');
+    renderSocialModal();
+  } else if (menuOverlay.classList.contains('hidden')) {
+    tryLockPointer();
+  }
+}
+
+if (socialBtnEl) socialBtnEl.addEventListener('click', () => toggleSocialModal(true));
+if (socialCloseBtn) socialCloseBtn.addEventListener('click', () => toggleSocialModal(false));
+if (socialRefreshBtn) socialRefreshBtn.addEventListener('click', () => socket.emit('socialSync'));
+if (socialTabsEl) {
+  socialTabsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.srv-tab');
+    if (!btn) return;
+    socialTab = btn.dataset.stab || 'friends';
+    socialTabsEl.querySelectorAll('.srv-tab').forEach(b => b.classList.toggle('active', b === btn));
+    renderSocialModal();
+  });
+}
+
 const medkitSlotEl = document.getElementById('medkit-slot');
 const medkitCountEl = document.getElementById('medkit-count');
 const trapSlotEl = document.getElementById('trap-slot');
@@ -5011,7 +5297,7 @@ function addKillFeed(text, accentColor) {
 // Auto-fading, self-deleting chat messages (NO scrollbar!)
 function appendChatMessage(msg) {
   const div = document.createElement('div');
-  div.className = 'chat-msg' + (msg.system ? ' system' : '');
+  div.className = 'chat-msg' + (msg.system ? ' system' : '') + (msg.isClan ? ' clan' : '');
   const author = document.createElement('span');
   author.className = 'chat-author';
   author.style.color = msg.color || '#fbbf24';
@@ -5054,7 +5340,8 @@ function renderLeaderboard(list) {
     const left = document.createElement('div'); left.className = 'lb-left';
     const rank = document.createElement('span'); rank.className = 'lb-rank'; rank.textContent = `${idx + 1}.`;
     const dot = document.createElement('span'); dot.className = 'lb-dot'; dot.style.background = entry.color || '#fbbf24';
-    const name = document.createElement('span'); name.className = 'lb-name'; name.textContent = entry.name;
+    const name = document.createElement('span'); name.className = 'lb-name';
+    name.textContent = entry.clanTag ? `[${entry.clanTag}] ${entry.name}` : entry.name;
     left.append(rank, dot, name);
     const score = document.createElement('span'); score.className = 'lb-score'; score.textContent = `${entry.score}`;
     li.append(left, score);
@@ -5109,13 +5396,14 @@ function upsertRemotePlayer(pData) {
   const nowMs = performance.now();
   let rp = remotePlayers.get(pData.id);
   if (!rp) {
-    const mesh = buildHunterAvatar(pData.name, pData.color, true, pData.outfit || 'default');
+    const tagLabel = pData.clanTag ? `[${pData.clanTag}] ${pData.name}` : pData.name;
+    const mesh = buildHunterAvatar(tagLabel, pData.color, true, pData.outfit || 'default');
     tagHunterHitboxes(mesh, { playerId: pData.id });
     mesh.position.set(pData.x, pData.y, pData.z);
     mesh.rotation.y = (pData.yaw || 0) + Math.PI;
     scene.add(mesh);
     rp = {
-      id: pData.id, name: pData.name, color: pData.color, outfit: pData.outfit || 'default', mesh,
+      id: pData.id, name: pData.name, clanTag: pData.clanTag || '', color: pData.color, outfit: pData.outfit || 'default', mesh,
       targetPos: new THREE.Vector3(pData.x, pData.y, pData.z),
       velEst: new THREE.Vector3(),
       lastNetMs: nowMs,
@@ -5528,6 +5816,9 @@ socket.on('worldInit', (data) => {
 
   for (const v of vehiclesMap.values()) scene.remove(v.mesh);
   vehiclesMap.clear();
+  if (state.inTurret && state.inTurret.turret && state.inTurret.turret.yawPivot) {
+    state.inTurret.turret.yawPivot.visible = true;
+  }
   state.drivingAtvId = null;
   state.zipline = null;
   state.inTurret = null;
@@ -5575,6 +5866,45 @@ socket.on('fleetStatus', (evt) => {
   state.fleetInfo = { totalOnline: evt.totalOnline, totalCapacity: evt.totalCapacity, totalServers: evt.totalServers };
   if (evt.server) state.currentServer = evt.server;
   updateServerPillUI();
+});
+
+socket.on('socialState', (evt) => {
+  if (!evt) return;
+  socialData = evt;
+  state.myClanTag = evt.clanTag || '';
+  updateSocialBadge();
+  if (state.socialOpen) {
+    renderSocialModal();
+    if (socialMsgEl && (evt.message || evt.error)) {
+      socialMsgEl.textContent = evt.error || evt.message;
+      socialMsgEl.classList.toggle('err', !!evt.error);
+      socialMsgEl.classList.remove('hidden');
+    }
+  } else if (evt.message) {
+    showScorePopup(evt.message);
+  }
+});
+
+socket.on('playerClanUpdated', (evt) => {
+  if (!evt) return;
+  if (evt.id === state.selfId) {
+    state.myClanTag = evt.clanTag || '';
+    return;
+  }
+  const rp = remotePlayers.get(evt.id);
+  if (rp) {
+    rp.clanTag = evt.clanTag || '';
+    // Rebuild avatar nametag cleanly so new [CLAN] tag shows overhead immediately!
+    const pos = rp.mesh.position.clone();
+    const rotY = rp.mesh.rotation.y;
+    scene.remove(rp.mesh);
+    const label = rp.clanTag ? `[${rp.clanTag}] ${rp.name}` : rp.name;
+    rp.mesh = buildHunterAvatar(label, rp.color, true, rp.outfit || 'default');
+    tagHunterHitboxes(rp.mesh, { playerId: rp.id });
+    rp.mesh.position.copy(pos);
+    rp.mesh.rotation.y = rotY;
+    scene.add(rp.mesh);
+  }
 });
 
 socket.on('serverFull', (evt) => {
@@ -6598,6 +6928,7 @@ function tryChopTree() {
   if (state.inTurret) {
     const t = state.inTurret;
     if (t.turret && t.turret.flashMat) t.turret.flashMat.opacity = 0;
+    if (t.turret && t.turret.yawPivot) t.turret.yawPivot.visible = true;
     state.inTurret = null;
     state.lmbHeld = false;
     showScorePopup('🔫 Stepped off Heavy Machine Gun Turret');
@@ -6654,11 +6985,15 @@ function tryChopTree() {
   if (nearTurret) {
     cancelFishing();
     state.inTurret = nearTurret;
+    state.turretMountAt = performance.now();
+    if (nearTurret.turret && nearTurret.turret.yawPivot && state.cameraMode === 'fp') {
+      nearTurret.turret.yawPivot.visible = false;
+    }
     state.reloading = false;
     state.crouching = false;
     state.mgCooldown = 0;
     sound.playBoltCycle();
-    showScorePopup('🔫 MOUNTED HEAVY MACHINE GUN! Hold [LMB] — 0ms Reload Infinite Belt! • [E] Dismount');
+    showScorePopup('🔫 MOUNTED HEAVY MACHINE GUN! Hold [LMB] — 0ms Reload • [L-SHIFT] 8x Scope • [E] Dismount');
     return;
   }
   // 3C. Hop into Hot Air Balloon Basket!
@@ -6905,9 +7240,13 @@ function fireMgTurretShot() {
   sound.playMgShot(0);
 
   const muzzleWorld = new THREE.Vector3();
-  t.turret.flashMesh.getWorldPosition(muzzleWorld);
   const spread = state.aiming ? 0.0 : 0.014;
   const r = castRayForShot((Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2, 1600);
+  if (state.cameraMode === 'fp') {
+    muzzleWorld.copy(camera.position).addScaledVector(r.dir, 1.15).add(new THREE.Vector3(0, -0.18, 0));
+  } else {
+    t.turret.flashMesh.getWorldPosition(muzzleWorld);
+  }
   spawnMgTracerBullet(muzzleWorld, r.dir, true);
   if (Math.random() < 0.35) spawnGunSmoke(muzzleWorld);
 
@@ -7107,13 +7446,13 @@ document.addEventListener('pointerlockchange', () => {
   else {
     state.aiming = false; state.bowDrawing = false; state.lmbHeld = false;
     Object.keys(keys).forEach(k => (keys[k] = false));
-    if (state.joined && !state.isTypingChat && !state.shopOpen && !state.serverModalOpen && !state.embedFallback) menuOverlay.classList.remove('hidden');
+    if (state.joined && !state.isTypingChat && !state.shopOpen && !state.serverModalOpen && !state.socialOpen && !state.embedFallback) menuOverlay.classList.remove('hidden');
   }
 });
 document.addEventListener('pointerlockerror', () => { state.embedFallback = true; embedHintEl.classList.remove('hidden'); });
 
 renderer.domElement.addEventListener('click', () => {
-  if (state.joined && !state.pointerLocked && !state.embedFallback && !state.shopOpen && !state.serverModalOpen) {
+  if (state.joined && !state.pointerLocked && !state.embedFallback && !state.shopOpen && !state.serverModalOpen && !state.socialOpen) {
     if (state.isTypingChat) closeChatInput(false);
     sound.init(); tryLockPointer();
   }
@@ -7202,7 +7541,12 @@ window.addEventListener('keydown', (e) => {
     toggleServerModal(!state.serverModalOpen);
     return;
   }
-  if (state.shopOpen || state.serverModalOpen) return;
+  if (e.code === 'KeyF' || (e.key === 'Escape' && state.socialOpen)) {
+    e.preventDefault();
+    toggleSocialModal(!state.socialOpen);
+    return;
+  }
+  if (state.shopOpen || state.serverModalOpen || state.socialOpen) return;
   if (e.key === 'Enter') { e.preventDefault(); openChatInput(); return; }
   if (e.code === 'KeyT' && document.activeElement !== chatInput) { e.preventDefault(); toggleChatPanel(); return; }
   if (!state.pointerLocked && !state.embedFallback) return;
@@ -7742,11 +8086,17 @@ function renderRadar(elapsed) {
     ctx.beginPath(); ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x + 4, p.y); ctx.lineTo(p.x, p.y + 4); ctx.lineTo(p.x - 4, p.y); ctx.closePath(); ctx.fill();
   }
 
+  const friendNames = new Set((socialData.friends || []).map(f => f.name));
   for (const rp of remotePlayers.values()) {
     const p = toRadar(rp.mesh.position.x, rp.mesh.position.z);
-    if (p.dist > range) continue;
-    ctx.fillStyle = rp.color || '#f59e0b';
-    ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2); ctx.fill();
+    const isAlly = (state.myClanTag && rp.clanTag && rp.clanTag === state.myClanTag) || friendNames.has(rp.name);
+    if (!isAlly && p.dist > range) continue;
+    let rx = p.x, ry = p.y;
+    const rd = Math.hypot(rx - cx, ry - cy);
+    if (rd > cx - 6) { rx = cx + ((rx - cx) / rd) * (cx - 6); ry = cy + ((ry - cy) / rd) * (cx - 6); }
+    ctx.fillStyle = isAlly ? '#2dd4bf' : (rp.color || '#f59e0b');
+    ctx.beginPath(); ctx.arc(rx, ry, isAlly ? 4.2 : 3.5, 0, Math.PI * 2); ctx.fill();
+    if (isAlly) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.3; ctx.stroke(); }
   }
 
   ctx.fillStyle = '#ffffff';
@@ -8138,6 +8488,8 @@ function animate() {
         state.onGround = true;
         state.moveState = 'idle';
 
+        // Hide bulky mounted gun model in First-Person for crystal-clear view; show in 3rd-Person!
+        if (t.turret.yawPivot) t.turret.yawPivot.visible = state.cameraMode !== 'fp';
         // Swivel the 3D mounted machine gun smoothly to track your aim!
         const localYaw = state.yaw - (t.rotY || 0);
         t.turret.yawPivot.rotation.y = dampAngle(t.turret.yawPivot.rotation.y, localYaw, 26, dt);
@@ -8850,7 +9202,11 @@ function animate() {
 
     // Universal Context Interact Prompt (Balloon / Horse / Glider / ATV / Boat / Zipline / Chest / Skeet / Campfire / Supply Drop)
     let interactText = '';
-    if (state.inTurret) interactText = '🔫 HEAVY MACHINE GUN • HOLD [LMB] 0ms RELOAD • [L-SHIFT / RMB] 8x Sniper Scope (∞ Range) • [E] Dismount';
+    if (state.inTurret) {
+      if (performance.now() - (state.turretMountAt || 0) < 2800) {
+        interactText = '🔫 HEAVY MG MOUNTED • HOLD [LMB] 0ms RELOAD • [L-SHIFT / RMB] 8x Scope • [E] Dismount';
+      }
+    }
     else if (state.inBalloon) interactText = `🎈 ALTITUDE ${Math.round(hotAirBalloon.y - T.getHeight(hotAirBalloon.x, hotAirBalloon.z))}m • Hold [Space] Burner • [C] Descend • [E] Jump Out`;
     else if (state.ridingHorseIdx >= 0) interactText = `🐴 RIDING ${wildHorses[state.ridingHorseIdx].name.toUpperCase()} • [WASD] Gallop • [Space] Jump • [E] Dismount`;
     else if (state.gliding) interactText = '🪂 HANG GLIDING • Steer with Mouse • [Space] Fold Glider';

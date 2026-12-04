@@ -151,6 +151,217 @@ function saveHomeData(email, payload) {
 }
 
 // ============================================================================
+// Persistent Clans & Friends System (data/clans.json + user friends lists)
+// ============================================================================
+const CLANS_FILE = path.join(DATA_DIR, 'clans.json');
+const clansDb = new Map(); // UPPERCASE_TAG -> { tag, name, color, leaderEmail, members: [email], createdAt }
+const onlineByEmail = new Map(); // normalized email -> { socketId, realm }
+
+function loadClansDb() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (fs.existsSync(CLANS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(CLANS_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        Object.entries(parsed).forEach(([tag, rec]) => {
+          if (rec && rec.tag && Array.isArray(rec.members)) clansDb.set(tag.toUpperCase(), rec);
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load clans.json:', err.message);
+  }
+}
+
+let saveClansTimer = null;
+function scheduleSaveClans() {
+  if (saveClansTimer) return;
+  saveClansTimer = setTimeout(() => {
+    saveClansTimer = null;
+    try {
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(CLANS_FILE, JSON.stringify(Object.fromEntries(clansDb.entries()), null, 2), 'utf8');
+    } catch (_) { /* ignore */ }
+  }, 400);
+}
+
+loadClansDb();
+
+function ensureUserSocialFields(rec) {
+  if (!rec) return;
+  if (!Array.isArray(rec.friends)) rec.friends = [];
+  if (!Array.isArray(rec.friendRequests)) rec.friendRequests = [];
+  if (typeof rec.clanTag !== 'string') rec.clanTag = '';
+}
+
+function getClanMeta(email) {
+  const rec = email ? usersDb.get(String(email).toLowerCase()) : null;
+  if (!rec || !rec.clanTag) return { clanTag: '', clanColor: '' };
+  const clan = clansDb.get(rec.clanTag.toUpperCase());
+  return clan ? { clanTag: clan.tag, clanColor: clan.color || '#f59e0b' } : { clanTag: '', clanColor: '' };
+}
+
+function areAllies(emailA, emailB) {
+  if (!emailA || !emailB) return false;
+  const a = String(emailA).toLowerCase();
+  const b = String(emailB).toLowerCase();
+  if (a === b) return true;
+  const recA = usersDb.get(a);
+  const recB = usersDb.get(b);
+  if (!recA || !recB) return false;
+  if (recA.clanTag && recB.clanTag && recA.clanTag.toUpperCase() === recB.clanTag.toUpperCase()) return true;
+  if (Array.isArray(recA.friends) && recA.friends.includes(b)) return true;
+  return false;
+}
+
+function findUserByQuery(query) {
+  const raw = String(query || '').trim().toLowerCase();
+  if (!raw) return null;
+  if (usersDb.has(raw)) return usersDb.get(raw);
+  for (const rec of usersDb.values()) {
+    if (String(rec.name || '').trim().toLowerCase() === raw) return rec;
+  }
+  return null;
+}
+
+function buildSocialPayload(userRec, activeRealm, socketId) {
+  ensureUserSocialFields(userRec);
+  const friends = userRec.friends
+    .map(em => {
+      const f = usersDb.get(em);
+      if (!f) return null;
+      const on = onlineByEmail.get(em);
+      const cm = getClanMeta(em);
+      return {
+        email: em,
+        name: f.name,
+        score: Math.round(f.score || 0),
+        clanTag: cm.clanTag,
+        clanColor: cm.clanColor,
+        online: !!on,
+        serverId: on && on.realm ? on.realm.id : '',
+        serverName: on && on.realm ? on.realm.name : 'Offline',
+        serverMode: on && on.realm ? on.realm.mode : ''
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => Number(b.online) - Number(a.online) || b.score - a.score);
+
+  const requests = userRec.friendRequests
+    .map(em => {
+      const r = usersDb.get(em);
+      if (!r) return null;
+      const cm = getClanMeta(em);
+      return { email: em, name: r.name, score: Math.round(r.score || 0), clanTag: cm.clanTag };
+    })
+    .filter(Boolean);
+
+  let myClan = null;
+  if (userRec.clanTag && clansDb.has(userRec.clanTag.toUpperCase())) {
+    const c = clansDb.get(userRec.clanTag.toUpperCase());
+    let totalScore = 0;
+    const members = c.members
+      .map(em => {
+        const m = usersDb.get(em);
+        if (!m) return null;
+        totalScore += Math.round(m.score || 0);
+        const on = onlineByEmail.get(em);
+        return {
+          email: em,
+          name: m.name,
+          score: Math.round(m.score || 0),
+          online: !!on,
+          serverName: on && on.realm ? on.realm.name : 'Offline',
+          isLeader: em === c.leaderEmail
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => Number(b.online) - Number(a.online) || b.score - a.score);
+    myClan = {
+      tag: c.tag,
+      name: c.name,
+      color: c.color || '#f59e0b',
+      leaderEmail: c.leaderEmail,
+      totalScore,
+      members
+    };
+  }
+
+  const topClans = Array.from(clansDb.values())
+    .map(c => {
+      let totalScore = 0;
+      let onlineCount = 0;
+      for (const em of c.members) {
+        const m = usersDb.get(em);
+        if (m) totalScore += Math.round(m.score || 0);
+        if (onlineByEmail.has(em)) onlineCount++;
+      }
+      return {
+        tag: c.tag,
+        name: c.name,
+        color: c.color || '#f59e0b',
+        memberCount: c.members.length,
+        onlineCount,
+        totalScore
+      };
+    })
+    .sort((a, b) => b.totalScore - a.totalScore || b.memberCount - a.memberCount)
+    .slice(0, 24);
+
+  const serverHunters = activeRealm && typeof activeRealm.getOnlineHunters === 'function'
+    ? activeRealm.getOnlineHunters(socketId).map(h => ({
+      id: h.id,
+      name: h.name,
+      clanTag: h.clanTag || '',
+      score: Math.round(h.score || 0),
+      isFriend: userRec.friends.includes(h.email)
+    }))
+    : [];
+
+  return {
+    selfEmail: userRec.email,
+    friendEmails: userRec.friends,
+    clanTag: myClan ? myClan.tag : '',
+    friends,
+    requests,
+    myClan,
+    topClans,
+    serverHunters
+  };
+}
+
+function pushSocialToEmail(email, toastMsg = null) {
+  const on = onlineByEmail.get(String(email || '').toLowerCase());
+  if (!on) return;
+  const sock = io.sockets.sockets.get(on.socketId);
+  const rec = usersDb.get(String(email || '').toLowerCase());
+  if (!sock || !rec) return;
+  const payload = buildSocialPayload(rec, on.realm, sock.id);
+  if (toastMsg) payload.message = toastMsg;
+  sock.emit('socialState', payload);
+}
+
+function broadcastClanChat(clanTag, senderName, senderColor, text) {
+  const clan = clansDb.get(String(clanTag || '').toUpperCase());
+  if (!clan) return;
+  const entry = {
+    id: `clan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    system: false,
+    isClan: true,
+    name: `[${clan.tag}] ${senderName}`,
+    color: clan.color || senderColor || '#c084fc',
+    text,
+    timestamp: Date.now()
+  };
+  for (const em of clan.members) {
+    const on = onlineByEmail.get(em);
+    if (!on) continue;
+    const sock = io.sockets.sockets.get(on.socketId);
+    if (sock) sock.emit('chatMessage', entry);
+  }
+}
+
+// ============================================================================
 // Multi-Server Realm Fleet (20 Sharded Servers x 50 Players = 1,000+ Capacity)
 // ============================================================================
 const DEFAULT_REALMS = [
@@ -207,7 +418,7 @@ function getFleetSummary() {
 function registerRealm(cfg) {
   const r = createRealm(
     { ...cfg, mode: 'public', capacity: cfg.capacity || SERVER_CAPACITY },
-    { io, usersDb, authTokens, persistPlayerProgress, sanitizeText, getFleetSummary, loadHomeData, saveHomeData }
+    { io, usersDb, authTokens, persistPlayerProgress, sanitizeText, getFleetSummary, loadHomeData, saveHomeData, getClanMeta, areAllies, broadcastClanChat }
   );
   realms.set(r.id, r);
   return r;
@@ -227,7 +438,7 @@ function getOrCreateHomeRealm(userRec) {
       mapId: 'pine',
       capacity: 16
     },
-    { io, usersDb, authTokens, persistPlayerProgress, sanitizeText, getFleetSummary, loadHomeData, saveHomeData }
+    { io, usersDb, authTokens, persistPlayerProgress, sanitizeText, getFleetSummary, loadHomeData, saveHomeData, getClanMeta, areAllies, broadcastClanChat }
   );
   homeRealms.set(key, r);
   return r;
@@ -390,16 +601,22 @@ io.on('connection', (socket) => {
 
     const requestedMode = payload && payload.mode === 'home' ? 'home' : 'public';
     const requestedId = payload && typeof payload.serverId === 'string' ? payload.serverId.trim() : '';
+    let joinedRealm = null;
     if (requestedMode === 'home' || requestedId === 'home') {
-      const homeRealm = getOrCreateHomeRealm(userRec);
-      homeRealm.joinSocket(socket, userRec);
-      return;
+      joinedRealm = getOrCreateHomeRealm(userRec);
+      joinedRealm.joinSocket(socket, userRec);
+    } else {
+      const targetRealm = pickBestRealm(requestedId);
+      if (targetRealm.joinSocket(socket, userRec)) {
+        joinedRealm = targetRealm;
+      } else {
+        joinedRealm = pickBestRealm('');
+        joinedRealm.joinSocket(socket, userRec);
+      }
     }
-
-    const targetRealm = pickBestRealm(requestedId);
-    if (!targetRealm.joinSocket(socket, userRec)) {
-      const fallback = pickBestRealm('');
-      fallback.joinSocket(socket, userRec);
+    if (joinedRealm) {
+      onlineByEmail.set(userRec.email, { socketId: socket.id, realm: joinedRealm });
+      socket.emit('socialState', buildSocialPayload(userRec, joinedRealm, socket.id));
     }
   });
 
@@ -416,6 +633,8 @@ io.on('connection', (socket) => {
       if (currentRealm) currentRealm.leaveSocket(socket, 'switch');
       const freshRec = usersDb.get(userRec.email) || userRec;
       homeRealm.joinSocket(socket, freshRec);
+      onlineByEmail.set(freshRec.email, { socketId: socket.id, realm: homeRealm });
+      socket.emit('socialState', buildSocialPayload(freshRec, homeRealm, socket.id));
       return;
     }
 
@@ -434,6 +653,207 @@ io.on('connection', (socket) => {
     // Reload fresh persisted userRec before joining new server
     const freshRec = usersDb.get(userRec.email) || userRec;
     targetRealm.joinSocket(socket, freshRec);
+    onlineByEmail.set(freshRec.email, { socketId: socket.id, realm: targetRealm });
+    socket.emit('socialState', buildSocialPayload(freshRec, targetRealm, socket.id));
+  });
+
+  // === CLANS & FRIENDS SOCIAL EVENTS (Cross-Server Persistent!) ===
+  socket.on('socialSync', () => {
+    const userRec = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    if (!userRec) return;
+    socket.emit('socialState', buildSocialPayload(userRec, socket.data.realm, socket.id));
+  });
+
+  socket.on('friendAdd', (data) => {
+    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    if (!me || !data || !data.query) return;
+    ensureUserSocialFields(me);
+    const target = findUserByQuery(data.query);
+    if (!target) {
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), error: `No hunter found matching "${sanitizeText(data.query, 32)}". Try their exact Hunter Name or Email.` });
+      return;
+    }
+    if (target.email === me.email) {
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), error: "You can't add yourself as a friend!" });
+      return;
+    }
+    ensureUserSocialFields(target);
+    if (me.friends.includes(target.email)) {
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), message: `${target.name} is already your friend!` });
+      return;
+    }
+    // If they already sent us a request, accept immediately!
+    if (me.friendRequests.includes(target.email)) {
+      me.friendRequests = me.friendRequests.filter(e => e !== target.email);
+      if (!me.friends.includes(target.email)) me.friends.push(target.email);
+      if (!target.friends.includes(me.email)) target.friends.push(me.email);
+      scheduleSaveUsers();
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), message: `🤝 You and ${target.name} are now Friends!` });
+      pushSocialToEmail(target.email, `🤝 ${me.name} accepted your Friend Request!`);
+      return;
+    }
+    if (!target.friendRequests.includes(me.email)) {
+      target.friendRequests.push(me.email);
+      scheduleSaveUsers();
+    }
+    socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), message: `📨 Friend Request sent to ${target.name}!` });
+    pushSocialToEmail(target.email, `📨 ${me.name} sent you a Friend Request! Press [F] to accept.`);
+  });
+
+  socket.on('friendRespond', (data) => {
+    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    if (!me || !data || !data.email) return;
+    ensureUserSocialFields(me);
+    const fromEmail = String(data.email).trim().toLowerCase();
+    me.friendRequests = me.friendRequests.filter(e => e !== fromEmail);
+    const other = usersDb.get(fromEmail);
+    let msg = 'Request declined.';
+    if (data.accept && other) {
+      ensureUserSocialFields(other);
+      if (!me.friends.includes(fromEmail)) me.friends.push(fromEmail);
+      if (!other.friends.includes(me.email)) other.friends.push(me.email);
+      msg = `🤝 ${other.name} added to your Friends list!`;
+      pushSocialToEmail(fromEmail, `🤝 ${me.name} accepted your Friend Request!`);
+    }
+    scheduleSaveUsers();
+    socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), message: msg });
+  });
+
+  socket.on('friendRemove', (data) => {
+    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    if (!me || !data || !data.email) return;
+    ensureUserSocialFields(me);
+    const targetEmail = String(data.email).trim().toLowerCase();
+    me.friends = me.friends.filter(e => e !== targetEmail);
+    const other = usersDb.get(targetEmail);
+    if (other && Array.isArray(other.friends)) {
+      other.friends = other.friends.filter(e => e !== me.email);
+    }
+    scheduleSaveUsers();
+    socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), message: 'Removed from Friends.' });
+    pushSocialToEmail(targetEmail);
+  });
+
+  socket.on('joinFriend', (data) => {
+    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    if (!me || !data || !data.email) return;
+    ensureUserSocialFields(me);
+    const targetEmail = String(data.email).trim().toLowerCase();
+    if (!me.friends.includes(targetEmail)) {
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), error: 'You must be Friends to join their server or Home Land.' });
+      return;
+    }
+    const on = onlineByEmail.get(targetEmail);
+    if (!on || !on.realm) {
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), error: 'That friend is currently offline.' });
+      return;
+    }
+    const currentRealm = socket.data.realm;
+    if (currentRealm && currentRealm.id === on.realm.id) {
+      socket.emit('socialState', { ...buildSocialPayload(me, currentRealm, socket.id), message: 'You are already in the same server!' });
+      return;
+    }
+    if (on.realm.online >= on.realm.capacity) {
+      socket.emit('socialState', { ...buildSocialPayload(me, currentRealm, socket.id), error: `${on.realm.name} is currently full!` });
+      return;
+    }
+    if (currentRealm) currentRealm.leaveSocket(socket, 'switch');
+    on.realm.joinSocket(socket, me);
+    onlineByEmail.set(me.email, { socketId: socket.id, realm: on.realm });
+    socket.emit('socialState', buildSocialPayload(me, on.realm, socket.id));
+  });
+
+  socket.on('clanCreate', (data) => {
+    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    if (!me || !data) return;
+    ensureUserSocialFields(me);
+    const tag = String(data.tag || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5);
+    const name = sanitizeText(data.name, 20);
+    const palette = ['#f59e0b', '#ef4444', '#38bdf8', '#10b981', '#a855f7', '#ec4899', '#eab308'];
+    const color = palette.includes(data.color) ? data.color : '#f59e0b';
+    if (tag.length < 2) {
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), error: 'Clan Tag must be 2–5 letters or numbers (e.g. APEX).' });
+      return;
+    }
+    if (name.length < 2) {
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), error: 'Clan Name must be at least 2 characters.' });
+      return;
+    }
+    if (clansDb.has(tag)) {
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), error: `Clan [${tag}] already exists! Try another tag.` });
+      return;
+    }
+    // Leave previous clan cleanly if in one
+    if (me.clanTag && clansDb.has(me.clanTag.toUpperCase())) {
+      const old = clansDb.get(me.clanTag.toUpperCase());
+      old.members = old.members.filter(e => e !== me.email);
+      if (old.members.length === 0) clansDb.delete(old.tag);
+      else if (old.leaderEmail === me.email) old.leaderEmail = old.members[0];
+    }
+    const clan = { tag, name, color, leaderEmail: me.email, members: [me.email], createdAt: Date.now() };
+    clansDb.set(tag, clan);
+    me.clanTag = tag;
+    scheduleSaveClans();
+    scheduleSaveUsers();
+    if (socket.data.realm && typeof socket.data.realm.updatePlayerClan === 'function') {
+      socket.data.realm.updatePlayerClan(socket.id, clan.tag, clan.color);
+    }
+    socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), message: `🛡 Created Clan [${clan.tag}] ${clan.name}!` });
+  });
+
+  socket.on('clanJoin', (data) => {
+    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    if (!me || !data || !data.tag) return;
+    ensureUserSocialFields(me);
+    const tag = String(data.tag).trim().toUpperCase();
+    const clan = clansDb.get(tag);
+    if (!clan) {
+      socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), error: `Clan [${tag}] not found.` });
+      return;
+    }
+    if (me.clanTag && me.clanTag.toUpperCase() === tag) return;
+    if (me.clanTag && clansDb.has(me.clanTag.toUpperCase())) {
+      const old = clansDb.get(me.clanTag.toUpperCase());
+      old.members = old.members.filter(e => e !== me.email);
+      if (old.members.length === 0) clansDb.delete(old.tag);
+      else if (old.leaderEmail === me.email) old.leaderEmail = old.members[0];
+    }
+    if (!clan.members.includes(me.email)) clan.members.push(me.email);
+    me.clanTag = clan.tag;
+    scheduleSaveClans();
+    scheduleSaveUsers();
+    if (socket.data.realm && typeof socket.data.realm.updatePlayerClan === 'function') {
+      socket.data.realm.updatePlayerClan(socket.id, clan.tag, clan.color);
+    }
+    broadcastClanChat(clan.tag, 'Clan', clan.color, `${me.name} joined [${clan.tag}] ${clan.name}!`);
+    socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), message: `🛡 Joined Clan [${clan.tag}] ${clan.name}!` });
+  });
+
+  socket.on('clanLeave', () => {
+    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    if (!me) return;
+    ensureUserSocialFields(me);
+    if (me.clanTag && clansDb.has(me.clanTag.toUpperCase())) {
+      const old = clansDb.get(me.clanTag.toUpperCase());
+      old.members = old.members.filter(e => e !== me.email);
+      if (old.members.length === 0) clansDb.delete(old.tag);
+      else if (old.leaderEmail === me.email) old.leaderEmail = old.members[0];
+      scheduleSaveClans();
+    }
+    me.clanTag = '';
+    scheduleSaveUsers();
+    if (socket.data.realm && typeof socket.data.realm.updatePlayerClan === 'function') {
+      socket.data.realm.updatePlayerClan(socket.id, '', '');
+    }
+    socket.emit('socialState', { ...buildSocialPayload(me, socket.data.realm, socket.id), message: 'Left your Clan.' });
+  });
+
+  socket.on('clanChat', (data) => {
+    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    if (!me || !me.clanTag || !data) return;
+    const text = sanitizeText(data.text, 160);
+    if (!text) return;
+    broadcastClanChat(me.clanTag, me.name, '#c084fc', text);
   });
 
   // Route all 31 gameplay events directly to the socket's active server shard!
@@ -448,6 +868,11 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     const realm = socket.data && socket.data.realm;
     if (realm) realm.leaveSocket(socket, 'disconnect');
+    const em = socket.data && socket.data.userRec && socket.data.userRec.email;
+    if (em) {
+      const cur = onlineByEmail.get(em);
+      if (cur && cur.socketId === socket.id) onlineByEmail.delete(em);
+    }
   });
 });
 

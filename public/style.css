@@ -1216,3 +1216,67 @@ kbd {
 }
 .lb-reset-note.home { color: #6ee7b7; background: rgba(16, 185, 129, 0.14); border-color: rgba(52, 211, 153, 0.3); }
 @media (max-width: 560px) { .mode-chooser { grid-template-columns: 1fr; } }
+
+/* Friends & Clans Social Pill & Modal */
+.social-pill {
+  display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  background: rgba(168, 85, 247, 0.25); border: 1px solid rgba(192, 132, 252, 0.6); color: #f3e8ff;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+.social-pill:hover { background: rgba(168, 85, 247, 0.45); transform: translateY(-1px); }
+.social-badge {
+  background: #ef4444; color: #fff; font-size: 10px; font-weight: 800;
+  padding: 1px 6px; border-radius: 999px; margin-left: 2px;
+}
+.social-badge.hidden { display: none; }
+#social-modal {
+  position: fixed; inset: 0; z-index: 56; display: flex; align-items: center; justify-content: center;
+  background: rgba(6, 12, 10, 0.78); backdrop-filter: blur(8px); padding: 18px;
+}
+#social-modal.hidden { display: none; }
+#social-close-btn {
+  background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f8fafc; font-weight: 700; font-size: 12px; padding: 7px 12px; border-radius: 8px; cursor: pointer;
+}
+#social-close-btn:hover { background: rgba(239, 68, 68, 0.45); }
+.social-body { display: flex; flex-direction: column; gap: 12px; }
+.social-form-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.social-input {
+  flex: 1; min-width: 150px; background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px;
+  color: #f8fafc; padding: 8px 11px; font-size: 13px; outline: none;
+}
+.social-input:focus { border-color: #c084fc; background: rgba(255, 255, 255, 0.13); }
+.social-section-title { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; margin-top: 2px; }
+.social-list { display: flex; flex-direction: column; gap: 7px; }
+.social-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 12px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.055); border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.social-row-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.social-row-actions { display: flex; align-items: center; gap: 6px; }
+.social-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex-shrink: 0; }
+.social-dot.on { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+.clan-tag-pill {
+  font-size: 10.5px; font-weight: 800; padding: 2px 6px; border-radius: 5px;
+  background: rgba(245, 158, 11, 0.22); border: 1px solid rgba(251, 191, 36, 0.55); color: #fde68a;
+}
+.social-btn-sm {
+  padding: 6px 11px; border-radius: 7px; border: none; font-size: 11.5px; font-weight: 800; cursor: pointer;
+  background: linear-gradient(135deg, #0ea5e9, #0284c7); color: #fff;
+}
+.social-btn-sm.green { background: linear-gradient(135deg, #10b981, #059669); }
+.social-btn-sm.purple { background: linear-gradient(135deg, #a855f7, #7e22ce); }
+.social-btn-sm.danger { background: rgba(239, 68, 68, 0.28); border: 1px solid rgba(248, 113, 113, 0.5); color: #fecaca; }
+.social-btn-sm:hover { filter: brightness(1.12); }
+.clan-card-hero {
+  padding: 13px 15px; border-radius: 12px; display: flex; flex-direction: column; gap: 10px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(245, 158, 11, 0.12));
+  border: 1px solid rgba(192, 132, 252, 0.5);
+}
+.clan-color-row { display: flex; gap: 6px; align-items: center; }
+.clan-swatch { width: 22px; height: 22px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+.clan-swatch.active { border-color: #fff; transform: scale(1.15); }
+.chat-msg.clan { border-color: rgba(192, 132, 252, 0.55); background: rgba(59, 7, 100, 0.72); }

@@ -117,6 +117,9 @@
         <div id="shop-btn" class="shop-pill" title="Click or press O to open the Wilderness Outfitter Shop">
           <span>🪙</span><span id="coins-count">250</span> <b>Shop [O]</b>
         </div>
+        <div id="social-btn" class="social-pill" title="Click or press F to open Friends & Clans">
+          <span>👥</span> <b>Social [F]</b><span id="social-badge" class="social-badge hidden">0</span>
+        </div>
         <div id="streak-pill" class="hidden">STREAK x1.25</div>
       </div>
 
@@ -253,10 +256,10 @@
 
       <div class="controls-strip">
         <span><b>O</b> Shop</span>
+        <span><b>F</b> Clans/Friends</span>
         <span><b>L</b> Servers</span>
         <span><b>M</b> Rocky Mtn</span>
         <span><b>N</b> Thermal</span>
-        <span><b>K</b> Grapple</span>
         <span><b>P</b> Safe</span>
       </div>
     </section>
@@ -310,6 +313,29 @@
         <button type="button" class="srv-tab" data-region="Peaceful">🛡 Peaceful</button>
       </div>
       <div id="server-grid" class="server-grid"></div>
+    </div>
+  </div>
+
+  <!-- Friends & Clans Social Modal ([F] key or Top Bar Pill) -->
+  <div id="social-modal" class="hidden">
+    <div class="shop-card glass-panel server-card">
+      <div class="shop-header">
+        <div>
+          <h2>👥 FRIENDS &amp; CLANS</h2>
+          <p class="shop-sub">Team up with friends, visit each other's Home Land, create a Clan, and share friendly-fire protection &amp; Clan Chat (`/c`)!</p>
+        </div>
+        <div class="shop-wallet">
+          <button id="social-refresh-btn" class="srv-btn-sec" type="button">↻ Refresh</button>
+          <button id="social-close-btn" type="button">✕ Close [F]</button>
+        </div>
+      </div>
+      <div id="social-msg" class="shop-msg hidden"></div>
+      <div id="social-tabs" class="server-regions">
+        <button type="button" class="srv-tab active" data-stab="friends">👥 Friends</button>
+        <button type="button" class="srv-tab" data-stab="clans">🛡 Clans</button>
+        <button type="button" class="srv-tab" data-stab="nearby">🌲 Hunters Here</button>
+      </div>
+      <div id="social-body" class="social-body"></div>
     </div>
   </div>
 
