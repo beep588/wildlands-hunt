@@ -4657,20 +4657,58 @@ const serverRegionsEl = document.getElementById('server-regions');
 const lobbyServerLabelEl = document.getElementById('lobby-server-label');
 const lobbyServersBtn = document.getElementById('lobby-servers-btn');
 const playersOnlineBoxEl = document.getElementById('players-online-box');
+const modeChooserEl = document.getElementById('mode-chooser');
+const enterPublicBtn = document.getElementById('enter-public-btn');
+const enterHomeBtn = document.getElementById('enter-home-btn');
+const modalHomeBtn = document.getElementById('modal-home-btn');
+const lbTitleEl = document.getElementById('lb-title');
+const lbSubEl = document.getElementById('lb-sub');
+const lbResetNoteEl = document.getElementById('lb-reset-note');
 
 let serverListCache = [];
 let serverRegionFilter = 'All';
+
+function formatCountdownMs(ms) {
+  const rem = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(rem / 3600);
+  const m = Math.floor((rem % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
 
 function updateServerPillUI() {
   if (!onlineCountEl) return;
   const srv = state.currentServer;
   const fl = state.fleetInfo;
   if (srv) {
-    const shortName = srv.name.split('•')[0].trim();
-    onlineCountEl.textContent = `${shortName} • ${srv.online}/${srv.capacity} [L]`;
-    if (playersOnlineBoxEl && fl) {
-      playersOnlineBoxEl.title = `${srv.name} (${srv.online}/${srv.capacity}) • Global: ${fl.totalOnline}/${fl.totalCapacity} online across ${fl.totalServers} servers • Click or press [L] to switch!`;
+    const isHome = srv.mode === 'home';
+    if (isHome) {
+      onlineCountEl.textContent = `🏡 Home Land • Saved Forever [L]`;
+      if (playersOnlineBoxEl) playersOnlineBoxEl.title = `${srv.name} — Private permanent estate! Everything you build stays forever unless deleted. Click or press [L] to switch.`;
+      if (lbTitleEl) lbTitleEl.textContent = '🏡 HOME LAND';
+      if (lbSubEl) lbSubEl.textContent = 'LIFETIME';
+      if (lbResetNoteEl) {
+        lbResetNoteEl.textContent = '✓ Permanent Estate • Builds Saved Forever';
+        lbResetNoteEl.className = 'lb-reset-note home';
+      }
+    } else {
+      const shortName = srv.name.split('•')[0].trim();
+      onlineCountEl.textContent = `🏆 ${shortName} • ${srv.online}/${srv.capacity} [L]`;
+      if (playersOnlineBoxEl && fl) {
+        playersOnlineBoxEl.title = `${srv.name} (${srv.online}/${srv.capacity}) • Public Hunting Day Competition • Global: ${fl.totalOnline}/${fl.totalCapacity} online • Click or press [L] to switch!`;
+      }
+      if (lbTitleEl) lbTitleEl.textContent = '🏆 HUNTING DAY';
+      if (lbSubEl) lbSubEl.textContent = "TODAY'S PTS";
+      if (lbResetNoteEl) {
+        const left = srv.nextResetAt ? formatCountdownMs(srv.nextResetAt - Date.now()) : 'Midnight';
+        lbResetNoteEl.textContent = `Builds reset next day (${left})`;
+        lbResetNoteEl.className = 'lb-reset-note';
+      }
     }
+  }
+  if (modalHomeBtn) {
+    const inHome = !!(state.joined && state.currentServer && state.currentServer.mode === 'home');
+    modalHomeBtn.textContent = inHome ? '✓ In Home Land' : (state.joined ? '🏡 Switch to Home Land' : '🏡 Enter Home Land');
+    modalHomeBtn.classList.toggle('current', inHome);
   }
 }
 
@@ -4713,8 +4751,8 @@ function renderServerGrid() {
       if (lobbyServerLabelEl) lobbyServerLabelEl.textContent = `${srv.name} (${srv.online}/${srv.capacity})`;
       if (state.joined) {
         toggleServerModal(false);
-        showScorePopup(`🌐 TRAVELING TO ${srv.name.toUpperCase()}...`);
-        socket.emit('switchServer', { serverId: srv.id });
+        showScorePopup(`🏆 TRAVELING TO ${srv.name.toUpperCase()}...`);
+        socket.emit('switchServer', { mode: 'public', serverId: srv.id });
       } else {
         toggleServerModal(false);
       }
@@ -4764,6 +4802,20 @@ if (playersOnlineBoxEl) playersOnlineBoxEl.addEventListener('click', () => toggl
 if (lobbyServersBtn) lobbyServersBtn.addEventListener('click', () => toggleServerModal(true));
 if (serverRefreshBtn) serverRefreshBtn.addEventListener('click', () => fetchServerList());
 if (serverCloseBtn) serverCloseBtn.addEventListener('click', () => toggleServerModal(false));
+if (modalHomeBtn) {
+  modalHomeBtn.addEventListener('click', () => {
+    if (state.joined && state.currentServer && state.currentServer.mode === 'home') return;
+    toggleServerModal(false);
+    if (!authToken) { showAuthError('Please sign in first to enter your Home Hunting Land.'); return; }
+    sound.init();
+    if (state.joined) {
+      showScorePopup('🏡 TRAVELING TO MY HOME HUNTING LAND...');
+      socket.emit('switchServer', { mode: 'home' });
+    } else {
+      socket.emit('join', { token: authToken, mode: 'home' });
+    }
+  });
+}
 if (serverRegionsEl) {
   serverRegionsEl.addEventListener('click', (e) => {
     const btn = e.target.closest('.srv-tab');
@@ -4986,7 +5038,10 @@ function appendChatMessage(msg) {
 function renderLeaderboard(list) {
   lbListEl.innerHTML = '';
   const selfEntry = list.find(e => e.id === state.selfId);
-  if (selfEntry && typeof selfEntry.score === 'number') updateBolt200UnlockUI(selfEntry.score, true);
+  if (selfEntry) {
+    const lifetime = typeof selfEntry.totalScore === 'number' ? selfEntry.totalScore : selfEntry.score;
+    if (typeof lifetime === 'number') updateBolt200UnlockUI(lifetime, true);
+  }
   if (state.currentServer) {
     state.currentServer.online = list.length;
     updateServerPillUI();
@@ -5524,6 +5579,24 @@ socket.on('fleetStatus', (evt) => {
 
 socket.on('serverFull', (evt) => {
   if (evt && evt.message) showScorePopup(`⚠ ${evt.message}`);
+});
+
+socket.on('publicDayReset', (evt) => {
+  for (const b of buildingsMap.values()) scene.remove(b.mesh);
+  buildingsMap.clear();
+  for (const t of trapsMap.values()) scene.remove(t.mesh);
+  trapsMap.clear();
+  if (state.inTurret && state.inTurret.id !== 'landmark_mg_tower') {
+    state.inTurret = null;
+    state.lmbHeld = false;
+  }
+  if (state.currentServer && evt && evt.nextResetAt) {
+    state.currentServer.nextResetAt = evt.nextResetAt;
+    state.currentServer.dayKey = evt.dayKey;
+    updateServerPillUI();
+  }
+  const winStr = evt && evt.winner && evt.winner.score > 0 ? ` • Champion: ${evt.winner.name} (${evt.winner.score} pts)!` : '';
+  showScorePopup(`🌅 NEW PUBLIC HUNTING DAY! Yesterday's builds cleared${winStr}`);
 });
 
 socket.on('authRequired', (evt) => {
@@ -6887,8 +6960,13 @@ function applySignedInUI(user) {
   signedInEmailEl.textContent = user.email;
   signedInBar.classList.remove('hidden');
   authSection.classList.add('hidden');
-  playBtn.classList.remove('hidden');
-  playBtn.textContent = state.joined ? 'Resume Hunt' : 'Enter the Forest';
+  if (modeChooserEl) modeChooserEl.classList.remove('hidden');
+  if (state.joined) {
+    playBtn.classList.remove('hidden');
+    playBtn.textContent = 'Resume Hunt';
+  } else {
+    playBtn.classList.add('hidden');
+  }
 }
 
 function clearSavedAuth() {
@@ -6897,6 +6975,7 @@ function clearSavedAuth() {
   localStorage.removeItem('wildlands_token');
   signedInBar.classList.add('hidden');
   authSection.classList.remove('hidden');
+  if (modeChooserEl) modeChooserEl.classList.add('hidden');
   playBtn.classList.add('hidden');
 }
 
@@ -6934,13 +7013,45 @@ authForm.addEventListener('submit', async (e) => {
     authToken = data.token;
     localStorage.setItem('wildlands_token', authToken);
     applySignedInUI(data.user);
-    socket.emit('join', { token: authToken, serverId: state.selectedServerId || '' });
+    // Let the player choose between Public Hunting Day Competition and My Home Hunting Land!
   } catch (_) {
     showAuthError('Could not reach server. Please try again.');
   } finally {
     authSubmitBtn.disabled = false;
   }
 });
+
+if (enterPublicBtn) {
+  enterPublicBtn.addEventListener('click', () => {
+    sound.init();
+    if (!authToken) { clearSavedAuth(); return; }
+    if (!state.joined) {
+      socket.emit('join', { token: authToken, mode: 'public', serverId: state.selectedServerId || '' });
+    } else if (state.currentServer && state.currentServer.mode === 'home') {
+      menuOverlay.classList.add('hidden');
+      socket.emit('switchServer', { mode: 'public', serverId: state.selectedServerId || '' });
+    } else {
+      menuOverlay.classList.add('hidden');
+      tryLockPointer();
+    }
+  });
+}
+
+if (enterHomeBtn) {
+  enterHomeBtn.addEventListener('click', () => {
+    sound.init();
+    if (!authToken) { clearSavedAuth(); return; }
+    if (!state.joined) {
+      socket.emit('join', { token: authToken, mode: 'home' });
+    } else if (!state.currentServer || state.currentServer.mode !== 'home') {
+      menuOverlay.classList.add('hidden');
+      socket.emit('switchServer', { mode: 'home' });
+    } else {
+      menuOverlay.classList.add('hidden');
+      tryLockPointer();
+    }
+  });
+}
 
 // Auto-restore saved email session on load
 if (authToken) {

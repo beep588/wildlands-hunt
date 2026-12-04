@@ -109,6 +109,48 @@ function persistPlayerProgress(player) {
 loadUsersDb();
 
 // ============================================================================
+// Permanent Private Home Hunting Land Storage (data/homes/<hash>.json)
+// Everything placed on a player's Home Hunting Land stays FOREVER unless deleted!
+// ============================================================================
+const HOMES_DIR = path.join(DATA_DIR, 'homes');
+const homeSaveTimers = new Map();
+const homePendingData = new Map();
+
+function homeEmailHash(email) {
+  return crypto.createHash('sha256').update(String(email || '').trim().toLowerCase()).digest('hex').slice(0, 16);
+}
+
+function loadHomeData(email) {
+  try {
+    const file = path.join(HOMES_DIR, `${homeEmailHash(email)}.json`);
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (err) {
+    console.warn('Could not load home land data:', err.message);
+  }
+  return null;
+}
+
+function saveHomeData(email, payload) {
+  const hash = homeEmailHash(email);
+  homePendingData.set(hash, payload);
+  if (homeSaveTimers.has(hash)) return;
+  const timer = setTimeout(() => {
+    homeSaveTimers.delete(hash);
+    const data = homePendingData.get(hash);
+    homePendingData.delete(hash);
+    if (!data) return;
+    try {
+      if (!fs.existsSync(HOMES_DIR)) fs.mkdirSync(HOMES_DIR, { recursive: true });
+      fs.writeFileSync(path.join(HOMES_DIR, `${hash}.json`), JSON.stringify(data, null, 2), 'utf8');
+    } catch (_) { /* ignore read-only fs errors */ }
+  }, 250);
+  homeSaveTimers.set(hash, timer);
+}
+
+// ============================================================================
 // Multi-Server Realm Fleet (20 Sharded Servers x 50 Players = 1,000+ Capacity)
 // ============================================================================
 const DEFAULT_REALMS = [
@@ -135,6 +177,7 @@ const DEFAULT_REALMS = [
 ];
 
 const realms = new Map();
+const homeRealms = new Map(); // normalized email -> private permanent Home Hunting Land realm
 let overflowCount = 0;
 
 function getFleetSummary() {
@@ -145,6 +188,12 @@ function getFleetSummary() {
     totalOnline += r.online;
     totalCapacity += r.capacity;
     if (r.online > 0) activeRealms++;
+  }
+  for (const h of homeRealms.values()) {
+    if (h.online > 0) {
+      totalOnline += h.online;
+      activeRealms++;
+    }
   }
   return {
     nodeId: NODE_ID,
@@ -157,10 +206,30 @@ function getFleetSummary() {
 
 function registerRealm(cfg) {
   const r = createRealm(
-    { ...cfg, capacity: cfg.capacity || SERVER_CAPACITY },
-    { io, usersDb, authTokens, persistPlayerProgress, sanitizeText, getFleetSummary }
+    { ...cfg, mode: 'public', capacity: cfg.capacity || SERVER_CAPACITY },
+    { io, usersDb, authTokens, persistPlayerProgress, sanitizeText, getFleetSummary, loadHomeData, saveHomeData }
   );
   realms.set(r.id, r);
+  return r;
+}
+
+function getOrCreateHomeRealm(userRec) {
+  const key = String(userRec.email || '').trim().toLowerCase();
+  if (homeRealms.has(key)) return homeRealms.get(key);
+  const hash = homeEmailHash(key);
+  const r = createRealm(
+    {
+      id: `home-${hash}`,
+      name: `${userRec.name}'s Home Land`,
+      region: 'Home',
+      mode: 'home',
+      ownerEmail: key,
+      mapId: 'pine',
+      capacity: 16
+    },
+    { io, usersDb, authTokens, persistPlayerProgress, sanitizeText, getFleetSummary, loadHomeData, saveHomeData }
+  );
+  homeRealms.set(key, r);
   return r;
 }
 
@@ -319,7 +388,14 @@ io.on('connection', (socket) => {
       socket.data.realm.leaveSocket(socket, 'switch');
     }
 
+    const requestedMode = payload && payload.mode === 'home' ? 'home' : 'public';
     const requestedId = payload && typeof payload.serverId === 'string' ? payload.serverId.trim() : '';
+    if (requestedMode === 'home' || requestedId === 'home') {
+      const homeRealm = getOrCreateHomeRealm(userRec);
+      homeRealm.joinSocket(socket, userRec);
+      return;
+    }
+
     const targetRealm = pickBestRealm(requestedId);
     if (!targetRealm.joinSocket(socket, userRec)) {
       const fallback = pickBestRealm('');
@@ -330,12 +406,22 @@ io.on('connection', (socket) => {
   socket.on('switchServer', (payload) => {
     const userRec = socket.data && socket.data.userRec;
     if (!userRec) return;
+    const requestedMode = payload && payload.mode === 'home' ? 'home' : 'public';
     const requestedId = payload && typeof payload.serverId === 'string' ? payload.serverId.trim() : '';
-    if (!requestedId || !realms.has(requestedId)) return;
     const currentRealm = socket.data.realm;
-    if (currentRealm && currentRealm.id === requestedId) return;
 
-    const targetRealm = realms.get(requestedId);
+    if (requestedMode === 'home' || requestedId === 'home') {
+      const homeRealm = getOrCreateHomeRealm(userRec);
+      if (currentRealm && currentRealm.id === homeRealm.id) return;
+      if (currentRealm) currentRealm.leaveSocket(socket, 'switch');
+      const freshRec = usersDb.get(userRec.email) || userRec;
+      homeRealm.joinSocket(socket, freshRec);
+      return;
+    }
+
+    const targetRealm = (requestedId && realms.has(requestedId)) ? realms.get(requestedId) : pickBestRealm('');
+    if (!targetRealm) return;
+    if (currentRealm && currentRealm.id === targetRealm.id) return;
     if (targetRealm.online >= targetRealm.capacity) {
       socket.emit('serverFull', {
         serverId: targetRealm.id,
@@ -374,7 +460,10 @@ setInterval(() => {
   const t0 = performance.now();
   const now = Date.now();
   for (const r of realms.values()) {
-    if (r.online > 0) r.step(tickCount, now);
+    if (r.online > 0 || tickCount % 200 === 0) r.step(tickCount, now);
+  }
+  for (const h of homeRealms.values()) {
+    if (h.online > 0) h.step(tickCount, now);
   }
   lastTickDurationMs = performance.now() - t0;
 
@@ -384,10 +473,12 @@ setInterval(() => {
     if (fleet.totalOnline > 0) {
       for (const r of realms.values()) {
         if (r.online > 0) {
-          io.to('realm:' + r.id).emit('fleetStatus', {
-            ...fleet,
-            server: r.getSummary()
-          });
+          io.to('realm:' + r.id).emit('fleetStatus', { ...fleet, server: r.getSummary() });
+        }
+      }
+      for (const h of homeRealms.values()) {
+        if (h.online > 0) {
+          io.to('realm:' + h.id).emit('fleetStatus', { ...fleet, server: h.getSummary() });
         }
       }
     }

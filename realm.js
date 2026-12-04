@@ -4,18 +4,54 @@ const terrainModule = require('./public/terrain.js');
 const ANIMAL_STATES = ['idle', 'wander', 'alert', 'flee', 'charge', 'curious', 'dead'];
 const ANIMAL_STATE_IDX = Object.fromEntries(ANIMAL_STATES.map((s, i) => [s, i]));
 
+function getCurrentDayKey(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getNextDayResetMs(dateObj = new Date()) {
+  const next = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate() + 1, 0, 0, 0, 0);
+  return next.getTime();
+}
+
 function createRealm(config, shared) {
-  const { io, persistPlayerProgress, sanitizeText, getFleetSummary } = shared;
+  const { io, persistPlayerProgress, sanitizeText, getFleetSummary, loadHomeData, saveHomeData } = shared;
   const realmId = config.id;
   const realmRoom = 'realm:' + realmId;
   const realmName = config.name;
   const realmRegion = config.region || 'NA-East';
-  const capacity = config.capacity || 50;
+  const realmMode = config.mode === 'home' ? 'home' : 'public';
+  const ownerEmail = config.ownerEmail || null;
+  const capacity = config.capacity || (realmMode === 'home' ? 16 : 50);
   const peaceful = !!config.peaceful;
   let initialized = false;
+  let competitionDayKey = getCurrentDayKey();
+  const dailyScores = new Map(); // email -> { name, color, dailyScore }
 
   function roomEmit(event, payload) {
     io.to(realmRoom).emit(event, payload);
+  }
+
+  function saveHomeEstate() {
+    if (realmMode !== 'home' || !ownerEmail || typeof saveHomeData !== 'function') return;
+    saveHomeData(ownerEmail, {
+      mapId: currentMap,
+      buildings: Array.from(buildings.values()),
+      traps: Array.from(traps.values()),
+      updatedAt: Date.now()
+    });
+  }
+
+  function addPlayerScore(player, pts) {
+    if (!player || !pts) return;
+    player.score = (player.score || 0) + pts;
+    if (realmMode === 'public') {
+      player.dailyScore = (player.dailyScore || 0) + pts;
+      const key = player.email || player.id;
+      dailyScores.set(key, { id: player.id, name: player.name, color: player.color, dailyScore: player.dailyScore });
+    }
   }
 
 let currentMap = config.mapId === 'rocky' ? 'rocky' : 'pine';
@@ -98,7 +134,7 @@ let nextCrateAt = Date.now() + 22000;
 const SAFE_ZONE_RADIUS = 16;
 const OUTLAW_NAMES = ['Outlaw Vance', 'Deadeye Jack', 'Redwood Raider', 'Ironjaw Cole', 'Shadow Buck', 'Cinder Kane'];
 
-const MAX_BUILDINGS = 280;
+const MAX_BUILDINGS = 5000;
 const BUILD_TYPES = {
   floor: { name: 'Wood Floor', cost: 5 },
   wall: { name: 'Log Wall', cost: 6 },
@@ -131,12 +167,25 @@ function normalizeAngle(a) {
 
 
 function getLeaderboard() {
+  if (realmMode === 'public') {
+    return Array.from(players.values())
+      .map(p => ({
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        score: p.dailyScore || 0,
+        totalScore: p.score || 0,
+        streak: p.streak
+      }))
+      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  }
   return Array.from(players.values())
     .map(p => ({
       id: p.id,
       name: p.name,
       color: p.color,
-      score: p.score,
+      score: p.score || 0,
+      totalScore: p.score || 0,
       streak: p.streak
     }))
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
@@ -418,7 +467,7 @@ function stepFunWorld(dt, now) {
       if (Math.hypot(a.x - trap.x, a.z - trap.z) <= 1.65) {
         triggered = true;
         trap.armed = false;
-        traps.delete(tid);
+        traps.delete(tid); saveHomeEstate();
         const owner = players.get(trap.ownerId);
         const ownerSock = owner ? io.sockets.sockets.get(owner.id) : null;
         roomEmit('trapTriggered', { id: tid, x: trap.x, y: trap.y, z: trap.z, victimName: a.species, ownerId: trap.ownerId });
@@ -441,7 +490,7 @@ function stepFunWorld(dt, now) {
       if (p.id === trap.ownerId || p.hp <= 0 || p.safeMode || isInSafeZone(p.x, p.z) || now < (p.spawnShieldUntil || 0)) continue;
       if (Math.hypot(p.x - trap.x, p.z - trap.z) <= 1.35) {
         trap.armed = false;
-        traps.delete(tid);
+        traps.delete(tid); saveHomeEstate();
         p.hp = Math.max(0, p.hp - 55);
         p.lastDamagedAt = now;
         roomEmit('trapTriggered', { id: tid, x: trap.x, y: trap.y, z: trap.z, victimName: p.name, ownerId: trap.ownerId });
@@ -1154,7 +1203,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const points = Math.round(basePoints * streakMult);
     if (player.streak >= 2) bonuses.push(`${streakMult.toFixed(2).replace(/\.00$/, '')}x Streak`);
 
-    player.score += points;
+    addPlayerScore(player, points);
     player.wood = Math.min(2000, (player.wood || 0) + 30);
     awardCoins(player, socket, Math.max(25, Math.round(points * 0.45)));
     const trophyKey = hitAnimal.isGolden ? 'golden_stag' : (['bear', 'moose', 'wolf', 'deer'].includes(sp) ? sp : null);
@@ -1213,7 +1262,74 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
   function ensureInitialized() {
     if (initialized) return;
     initialized = true;
+    if (realmMode === 'home' && ownerEmail && typeof loadHomeData === 'function') {
+      const saved = loadHomeData(ownerEmail);
+      if (saved) {
+        if (saved.mapId && saved.mapId !== currentMap) {
+          currentMap = terrain.setMap(saved.mapId);
+          worldObjects = terrain.generateWorldObjects();
+          rebuildTreeGrid();
+        }
+        if (Array.isArray(saved.buildings)) {
+          let maxB = 0;
+          for (const b of saved.buildings) {
+            if (!b || !b.id) continue;
+            buildings.set(b.id, b);
+            const num = parseInt(String(b.id).replace(/\D+/g, ''), 10);
+            if (Number.isFinite(num) && num > maxB) maxB = num;
+          }
+          nextBuildId = Math.max(nextBuildId, maxB + 1);
+        }
+        if (Array.isArray(saved.traps)) {
+          let maxT = 0;
+          for (const tr of saved.traps) {
+            if (!tr || !tr.id) continue;
+            traps.set(tr.id, tr);
+            const num = parseInt(String(tr.id).replace(/\D+/g, ''), 10);
+            if (Number.isFinite(num) && num > maxT) maxT = num;
+          }
+          nextTrapId = Math.max(nextTrapId, maxT + 1);
+        }
+      }
+    }
     initWildlife();
+  }
+
+  function checkDailyReset(now = Date.now(), overrideDayKey = null) {
+    if (realmMode !== 'public') return false;
+    const today = overrideDayKey || getCurrentDayKey(new Date(now));
+    if (today === competitionDayKey) return false;
+
+    // Pick yesterday's Hunting Day Champion before resetting!
+    let winner = null;
+    for (const entry of dailyScores.values()) {
+      if (!winner || entry.dailyScore > winner.dailyScore) winner = entry;
+    }
+
+    competitionDayKey = today;
+    buildings.clear();
+    traps.clear();
+    dailyScores.clear();
+    for (const p of players.values()) p.dailyScore = 0;
+
+    const winText = winner && winner.dailyScore > 0
+      ? ` Yesterday's Champion: ${winner.name} (${winner.dailyScore.toLocaleString()} pts)!`
+      : '';
+    roomEmit('publicDayReset', {
+      dayKey: today,
+      nextResetAt: getNextDayResetMs(new Date(now)),
+      winner: winner ? { name: winner.name, score: winner.dailyScore } : null
+    });
+    roomEmit('leaderboard', getLeaderboard());
+    broadcastChat({
+      id: `dayreset_${now}`,
+      system: true,
+      name: 'HUNTING DAY',
+      color: '#fde047',
+      text: `🌅 New Public Hunting Day (${today})! All placed buildings & traps have been cleared for a fresh competition.${winText}`,
+      timestamp: now
+    });
+    return true;
   }
 
   const handlers = {};
@@ -1305,7 +1421,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
         points = Math.round(points * activeEvent.multiplier);
         bonuses.push('2x Frenzy');
       }
-      player.score += points;
+      addPlayerScore(player, points);
       player.wood = Math.min(2000, (player.wood || 0) + 20);
       awardCoins(player, socket, Math.max(20, Math.round(points * 0.45)));
       if (fish.rarity === 'legendary' && Array.isArray(player.trophies) && !player.trophies.includes('golden_koi')) {
@@ -1418,10 +1534,11 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     };
 
     buildings.set(item.id, item);
+    saveHomeEstate();
     roomEmit('buildPlaced', item);
     socket.emit('woodUpdate', { wood: player.wood });
 
-    if (data.type === 'cabin_hut' || data.type === 'hunting_lodge' || data.type === 'treehouse' || data.type === 'hunting_tower') {
+    if (data.type === 'cabin_hut' || data.type === 'hunting_lodge' || data.type === 'treehouse' || data.type === 'hunting_tower' || data.type === 'mg_tower') {
       broadcastChat({
         id: `bld_${Date.now()}`,
         system: true,
@@ -1441,6 +1558,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     if (Math.hypot(player.x - item.x, player.z - item.z) > 28) return;
 
     buildings.delete(item.id);
+    saveHomeEstate();
     const spec = BUILD_TYPES[item.type];
     const refund = spec ? (item.ownerId === player.id ? spec.cost : Math.round(spec.cost * 0.5)) : 5;
     player.wood = Math.min(2000, (player.wood || 0) + refund);
@@ -1474,7 +1592,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const crateId = activeCrate.id;
     activeCrate = null;
     nextCrateAt = Date.now() + 70000;
-    player.score += 300;
+    addPlayerScore(player, 300);
     player.wood = Math.min(9999, (player.wood || 0) + 150);
     awardCoins(player, socket, 180);
     player.hp = 100;
@@ -1555,7 +1673,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
 
           if (victim.hp <= 0) {
             let pts = 250 + (isHeadshot ? 100 : 0) + (victim.streak >= 2 ? 100 : 0);
-            player.score += pts;
+            addPlayerScore(player, pts);
             player.pvpKills = (player.pvpKills || 0) + 1;
             player.streak = Math.min(5, (player.streak || 0) + 1);
             player.lastKillAt = now;
@@ -1593,7 +1711,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
           if (o.hp <= 0) {
             o.hp = 0; o.state = 'dead'; o.deadTimer = 5.5;
             const pts = 275 + (isHeadshot ? 100 : 0);
-            player.score += pts;
+            addPlayerScore(player, pts);
             player.streak = Math.min(5, (player.streak || 0) + 1);
             player.lastKillAt = now;
             player.wood = Math.min(9999, (player.wood || 0) + 60);
@@ -1748,7 +1866,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const dist = clamp(Math.round(Number(data.distance) || 20), 5, 220);
     const bullseye = !!data.bullseye;
     const pts = bullseye ? Math.round(25 + dist * 0.35) : Math.round(10 + dist * 0.15);
-    player.score += pts;
+    addPlayerScore(player, pts);
     persistPlayerProgress(player);
     roomEmit('targetHit', {
       shooterId: player.id, shooterName: player.name,
@@ -1765,7 +1883,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       socket.emit('buildFeedback', { ok: false, message: 'No Steel Bear Traps left! Claim a Supply Drop to restock.' });
       return;
     }
-    if (traps.size >= 150) {
+    if (traps.size >= 1000) {
       socket.emit('buildFeedback', { ok: false, message: 'Max hunting traps active in the forest!' });
       return;
     }
@@ -1784,6 +1902,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       ownerId: player.id, ownerName: player.name, armed: true
     };
     traps.set(trap.id, trap);
+    saveHomeEstate();
     roomEmit('trapPlaced', trap);
     socket.emit('medkitUsed', { hp: player.hp, medkits: player.medkits, traps: player.traps, silent: true });
   };
@@ -1826,7 +1945,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const dist = clamp(Math.round(Number(data.distance) || 12), 8, 120);
     const air = clamp(Number(data.airTime) || 0.8, 0.5, 6.0);
     const pts = Math.round(45 + dist * 2.5 + air * 25);
-    player.score += pts;
+    addPlayerScore(player, pts);
     persistPlayerProgress(player);
     socket.emit('stuntConfirmed', { points: pts, distance: dist, airTime: +air.toFixed(1) });
     roomEmit('leaderboard', getLeaderboard());
@@ -1853,7 +1972,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     if (Math.hypot(player.x - c.x, player.z - c.z) > 6.0) return;
     c.alive = false;
     c.respawnAt = Date.now() + 45000;
-    player.score += 200;
+    addPlayerScore(player, 200);
     player.wood = Math.min(9999, (player.wood || 0) + 100);
     awardCoins(player, socket, 150);
     player.medkits = Math.min(99, (player.medkits || 0) + 1);
@@ -1873,7 +1992,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     player.lastTargetAt = now;
     const sweep = !!data.sweep;
     const pts = sweep ? 215 : 65;
-    player.score += pts;
+    addPlayerScore(player, pts);
     awardCoins(player, socket, sweep ? 90 : 30);
     persistPlayerProgress(player);
     socket.emit('skeetConfirmed', { points: pts, sweep });
@@ -1886,7 +2005,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const now = Date.now();
     if (now - (player.lastTargetAt || 0) < 200) return;
     player.lastTargetAt = now;
-    player.score += 95;
+    addPlayerScore(player, 95);
     awardCoins(player, socket, 45);
     persistPlayerProgress(player);
     socket.emit('migrationConfirmed', { points: 95, coins: 45 });
@@ -1902,6 +2021,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     currentMap = terrain.setMap(nextMap);
     worldObjects = terrain.generateWorldObjects();
     rebuildTreeGrid();
+    saveHomeEstate();
     // Snap all entities smoothly onto new terrain heights & move players to Basecamp
     for (const a of animals.values()) {
       if (a.species !== 'eagle') a.y = terrain.getHeight(a.x, a.z);
@@ -1941,7 +2061,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const isGolden = !!data.isGolden;
     const dist = clamp(Math.round(Number(data.distance) || 25), 2, 180);
     const bonus = isGolden ? 350 : (data.isAnimal ? (dist < 25 ? 140 : 90) : 35);
-    player.score += bonus;
+    addPlayerScore(player, bonus);
     awardCoins(player, socket, Math.max(20, Math.round(bonus * 0.4)));
     persistPlayerProgress(player);
     socket.emit('photoScored', { subject, distance: dist, points: bonus, isGolden });
@@ -1956,7 +2076,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const isRecord = !fastestLap || lapTime < fastestLap.time;
     if (isRecord) fastestLap = { name: player.name, time: +lapTime.toFixed(2) };
     const pts = isRecord ? 450 : 300;
-    player.score += pts;
+    addPlayerScore(player, pts);
     awardCoins(player, socket, isRecord ? 200 : 120);
     persistPlayerProgress(player);
     roomEmit('raceFinished', { racerId: player.id, racerName: player.name, time: +lapTime.toFixed(2), points: pts, isRecord, fastestLap });
@@ -2071,6 +2191,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
 
   function joinSocket(socket, userRec) {
     ensureInitialized();
+    checkDailyReset(Date.now());
     if (players.size >= capacity && !players.has(socket.id)) {
       socket.emit('serverFull', {
         serverId: realmId,
@@ -2107,7 +2228,10 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       outfit: userRec.outfit || 'default',
       ownedItems: Array.isArray(userRec.ownedItems) ? [...userRec.ownedItems] : [],
       trophies: Array.isArray(userRec.trophies) ? [...userRec.trophies] : [],
-      wood: userRec.wood ?? 450, score: userRec.score || 0, streak: 0,
+      wood: userRec.wood ?? 450,
+      score: userRec.score || 0,
+      dailyScore: realmMode === 'public' ? ((dailyScores.get(userRec.email) && dailyScores.get(userRec.email).dailyScore) || 0) : 0,
+      streak: 0,
       pvpKills: 0, deaths: 0, spawnShieldUntil: Date.now() + 4000,
       lastMoveAt: 0, lastKillAt: 0, lastDamagedAt: 0, lastShotAt: 0, lastCallAt: 0, lastChopAt: 0, lastTargetAt: 0, lastFireworkAt: 0, lastStuntAt: 0, lastRoastAt: 0, lastPhotoAt: 0, lastEmoteAt: 0
     };
@@ -2143,8 +2267,10 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
 
     broadcastChat({
       id: 'sys_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-      system: true, name: realmName, color: '#a3e635',
-      text: player.name + ' joined ' + realmName + (peaceful ? ' (Peaceful Safe Mode ON)' : '') + '.',
+      system: true, name: realmName, color: realmMode === 'home' ? '#34d399' : '#fde047',
+      text: realmMode === 'home'
+        ? `🏡 Welcome to ${player.name}'s Home Hunting Land! Everything you build & place here stays FOREVER unless you delete it.`
+        : `🏆 ${player.name} entered ${realmName} — Public Hunting Day Competition! Build freely (resets tomorrow at midnight).`,
       timestamp: Date.now()
     });
     return true;
@@ -2183,6 +2309,9 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       id: realmId,
       name: realmName,
       region: realmRegion,
+      mode: realmMode,
+      dayKey: competitionDayKey,
+      nextResetAt: realmMode === 'public' ? getNextDayResetMs() : null,
       mapId: currentMap,
       online,
       capacity,
@@ -2192,6 +2321,10 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
   }
 
   function step(tickCount, now) {
+    // Check midnight next-day auto-clear for public competition realms even if empty (every ~10s)
+    if (realmMode === 'public' && tickCount % 200 === 0) {
+      checkDailyReset(now);
+    }
     // Zero-CPU sleep when nobody is in this server!
     if (players.size === 0) return;
 
@@ -2256,11 +2389,15 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     peaceful,
     get online() { return players.size; },
     get mapId() { return currentMap; },
+    get mode() { return realmMode; },
+    get buildingCount() { return buildings.size; },
+    get trapCount() { return traps.size; },
     getSummary,
     joinSocket,
     leaveSocket,
     dispatch,
-    step
+    step,
+    checkDailyReset
   };
   return api;
 }

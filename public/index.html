@@ -162,9 +162,10 @@
     <!-- Top Right Leaderboard -->
     <aside id="leaderboard-panel" class="glass-panel">
       <div class="panel-header">
-        <span>LEADERBOARD</span>
-        <span class="panel-sub">SCORE</span>
+        <span id="lb-title">🏆 HUNTING DAY</span>
+        <span id="lb-sub" class="panel-sub">TODAY'S PTS</span>
       </div>
+      <div id="lb-reset-note" class="lb-reset-note hidden"></div>
       <ul id="leaderboard-list"></ul>
     </aside>
 
@@ -293,6 +294,13 @@
           <button id="server-close-btn" type="button">✕ Close [L]</button>
         </div>
       </div>
+      <div id="home-server-banner" class="home-server-banner">
+        <div>
+          <div class="home-banner-title">🏡 MY HOME HUNTING LAND (Private &amp; Permanent)</div>
+          <div class="home-banner-sub">Everything you build &amp; place here stays <b>forever</b> unless you delete it!</div>
+        </div>
+        <button id="modal-home-btn" type="button" class="home-banner-btn">🏡 Go to Home Land</button>
+      </div>
       <div id="server-regions" class="server-regions">
         <button type="button" class="srv-tab active" data-region="All">All (20+)</button>
         <button type="button" class="srv-tab" data-region="NA-East">NA-East</button>
@@ -387,7 +395,18 @@
         <button id="lobby-servers-btn" type="button" class="srv-btn-sec">🌐 Browse Servers</button>
       </div>
 
-      <button id="play-btn" type="button" class="primary-btn hidden">Enter the Forest</button>
+      <div id="mode-chooser" class="mode-chooser hidden">
+        <button id="enter-public-btn" type="button" class="mode-card mode-public">
+          <div class="mode-card-title">🏆 Public Hunting Day Competition</div>
+          <div class="mode-card-desc">Compete for today's #1 score across 20 public servers! Build &amp; place as much as you want — auto-clears tomorrow.</div>
+        </button>
+        <button id="enter-home-btn" type="button" class="mode-card mode-home">
+          <div class="mode-card-title">🏡 My Home Hunting Land</div>
+          <div class="mode-card-desc">Your private permanent hunting estate! Everything you build &amp; place stays forever unless you delete it.</div>
+        </button>
+      </div>
+
+      <button id="play-btn" type="button" class="primary-btn hidden">Resume Hunt</button>
 
       <div class="controls-grid">
         <div><kbd>W A S D</kbd> Move • <kbd>Shift</kbd> Sprint</div>
