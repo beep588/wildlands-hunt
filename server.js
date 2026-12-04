@@ -94,50 +94,67 @@ function verifySignedToken(token) {
   }
 }
 
+function normalizeVaultCore(rec) {
+  return {
+    email: String(rec.email || '').trim().toLowerCase(),
+    name: sanitizeText(rec.name || 'Hunter', 18) || 'Hunter',
+    salt: String(rec.salt || ''),
+    hash: String(rec.hash || ''),
+    score: Math.max(0, Math.round(Number(rec.score) || 0)),
+    wood: Math.max(0, Math.round(Number(rec.wood ?? 450))),
+    coins: Math.max(0, Math.round(Number(rec.coins ?? 250))),
+    traps: Math.max(0, Math.round(Number(rec.traps ?? 3))),
+    medkits: Math.max(0, Math.round(Number(rec.medkits ?? 2))),
+    outfit: String(rec.outfit || 'default').slice(0, 32),
+    ownedItems: Array.isArray(rec.ownedItems) ? rec.ownedItems.slice(0, 60).map(String) : [],
+    trophies: Array.isArray(rec.trophies) ? rec.trophies.slice(0, 30).map(String) : [],
+    clanTag: typeof rec.clanTag === 'string' ? rec.clanTag.slice(0, 8) : '',
+    friends: Array.isArray(rec.friends) ? rec.friends.slice(0, 80).map(String) : [],
+    createdAt: Number(rec.createdAt) || 1700000000000
+  };
+}
+
 function buildVaultPayload(rec) {
   if (!rec || rec.isGuest || !rec.email) return null;
-  const core = {
-    email: rec.email,
-    name: rec.name || 'Hunter',
-    salt: rec.salt || '',
-    hash: rec.hash || '',
-    score: Math.round(rec.score || 0),
-    wood: Math.round(rec.wood ?? 450),
-    coins: Math.round(rec.coins ?? 250),
-    traps: Math.max(0, Math.round(rec.traps ?? 3)),
-    medkits: Math.max(0, Math.round(rec.medkits ?? 2)),
-    outfit: rec.outfit || 'default',
-    ownedItems: Array.isArray(rec.ownedItems) ? rec.ownedItems.slice(0, 60) : [],
-    trophies: Array.isArray(rec.trophies) ? rec.trophies.slice(0, 30) : [],
-    clanTag: typeof rec.clanTag === 'string' ? rec.clanTag : '',
-    friends: Array.isArray(rec.friends) ? rec.friends.slice(0, 80) : [],
-    createdAt: rec.createdAt || Date.now()
-  };
+  if (!rec.createdAt) rec.createdAt = Date.now();
+  const core = normalizeVaultCore(rec);
   return { ...core, sig: signHmac(`vault:${JSON.stringify(core)}`) };
 }
 
 function verifyVaultPayload(vault) {
   if (!vault || typeof vault !== 'object' || !vault.email || !vault.sig) return null;
-  const core = {
-    email: String(vault.email).trim().toLowerCase(),
-    name: sanitizeText(vault.name || 'Hunter', 18) || 'Hunter',
-    salt: String(vault.salt || ''),
-    hash: String(vault.hash || ''),
-    score: Math.max(0, Math.round(Number(vault.score) || 0)),
-    wood: Math.max(0, Math.round(Number(vault.wood ?? 450))),
-    coins: Math.max(0, Math.round(Number(vault.coins ?? 250))),
-    traps: Math.max(0, Math.round(Number(vault.traps ?? 3))),
-    medkits: Math.max(0, Math.round(Number(vault.medkits ?? 2))),
-    outfit: String(vault.outfit || 'default').slice(0, 32),
-    ownedItems: Array.isArray(vault.ownedItems) ? vault.ownedItems.slice(0, 60).map(String) : [],
-    trophies: Array.isArray(vault.trophies) ? vault.trophies.slice(0, 30).map(String) : [],
-    clanTag: typeof vault.clanTag === 'string' ? vault.clanTag.slice(0, 8) : '',
-    friends: Array.isArray(vault.friends) ? vault.friends.slice(0, 80).map(String) : [],
-    createdAt: Number(vault.createdAt) || Date.now()
-  };
+  const core = normalizeVaultCore(vault);
   const expected = signHmac(`vault:${JSON.stringify(core)}`);
   if (!safeEqualHex(String(vault.sig), expected)) return null;
   return core;
+}
+
+// Optional Zero-Dependency Cloud KV Sync (Upstash Redis REST — keeps accounts forever across Render free deploys!)
+const CLOUD_KV_URL = String(process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+const CLOUD_KV_TOKEN = String(process.env.UPSTASH_REDIS_REST_TOKEN || '');
+const HAS_CLOUD_KV = !!(CLOUD_KV_URL && CLOUD_KV_TOKEN);
+
+async function cloudKvGet(key) {
+  if (!HAS_CLOUD_KV) return null;
+  try {
+    const r = await fetch(`${CLOUD_KV_URL}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${CLOUD_KV_TOKEN}` }
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && typeof j.result === 'string' ? JSON.parse(j.result) : null;
+  } catch (_) { return null; }
+}
+
+async function cloudKvSet(key, obj) {
+  if (!HAS_CLOUD_KV) return;
+  try {
+    await fetch(`${CLOUD_KV_URL}/set/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${CLOUD_KV_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(JSON.stringify(obj))
+    });
+  } catch (_) { /* ignore transient network errors */ }
 }
 
 function sanitizeHomeBackup(homeLand) {
@@ -173,11 +190,12 @@ function loadUsersDb() {
 let saveUsersTimer = null;
 function saveUsersNow() {
   if (saveUsersTimer) { clearTimeout(saveUsersTimer); saveUsersTimer = null; }
+  const obj = Object.fromEntries(usersDb.entries());
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    const obj = Object.fromEntries(usersDb.entries());
     fs.writeFileSync(USERS_FILE, JSON.stringify(obj, null, 2), 'utf8');
   } catch (_) { /* ignore read-only fs errors */ }
+  if (HAS_CLOUD_KV) cloudKvSet('wildlands:users', obj);
 }
 
 function scheduleSaveUsers() {
@@ -232,6 +250,24 @@ function persistPlayerProgress(player) {
 }
 
 loadUsersDb();
+if (HAS_CLOUD_KV) {
+  (async () => {
+    const cloudUsers = await cloudKvGet('wildlands:users');
+    if (cloudUsers && typeof cloudUsers === 'object') {
+      Object.entries(cloudUsers).forEach(([em, rec]) => {
+        const k = String(em).toLowerCase();
+        if (!usersDb.has(k)) usersDb.set(k, rec);
+      });
+      console.log(`Cloud KV hydrated ${usersDb.size} hunter accounts!`);
+    }
+    const cloudClans = await cloudKvGet('wildlands:clans');
+    if (cloudClans && typeof cloudClans === 'object') {
+      Object.entries(cloudClans).forEach(([tag, rec]) => {
+        if (rec && rec.tag && !clansDb.has(tag.toUpperCase())) clansDb.set(tag.toUpperCase(), rec);
+      });
+    }
+  })();
+}
 
 // ============================================================================
 // Permanent Private Home Hunting Land Storage (data/homes/<hash>.json)
@@ -271,6 +307,7 @@ function saveHomeDataNow(email, payload) {
     if (!fs.existsSync(HOMES_DIR)) fs.mkdirSync(HOMES_DIR, { recursive: true });
     fs.writeFileSync(path.join(HOMES_DIR, `${hash}.json`), JSON.stringify(payload, null, 2), 'utf8');
   } catch (_) { /* ignore read-only fs errors */ }
+  if (HAS_CLOUD_KV) cloudKvSet(`wildlands:home:${hash}`, payload);
 }
 
 function saveHomeData(email, payload) {
@@ -294,6 +331,7 @@ function saveHomeData(email, payload) {
       if (!fs.existsSync(HOMES_DIR)) fs.mkdirSync(HOMES_DIR, { recursive: true });
       fs.writeFileSync(path.join(HOMES_DIR, `${hash}.json`), JSON.stringify(data, null, 2), 'utf8');
     } catch (_) { /* ignore read-only fs errors */ }
+    if (HAS_CLOUD_KV) cloudKvSet(`wildlands:home:${hash}`, data);
   }, 250);
   homeSaveTimers.set(hash, timer);
 }
@@ -710,6 +748,8 @@ function restoreAccountFromVault(rawEmail, vault, homeLand) {
   const cleanHome = sanitizeHomeBackup(homeLand);
   if (cleanHome && !loadHomeData(rawEmail)) {
     saveHomeDataNow(rawEmail, cleanHome);
+    // Evict any stale empty cached Home Realm so next visit loads the restored buildings!
+    if (homeRealms.has(rawEmail)) homeRealms.delete(rawEmail);
   }
   return record;
 }
@@ -751,6 +791,7 @@ app.post('/api/auth/login', (req, res) => {
   const cleanHome = sanitizeHomeBackup(backupHome);
   if (cleanHome && !loadHomeData(rawEmail)) {
     saveHomeDataNow(rawEmail, cleanHome);
+    if (homeRealms.has(rawEmail)) homeRealms.delete(rawEmail);
   }
 
   const token = issueToken(rawEmail);
@@ -760,6 +801,36 @@ app.post('/api/auth/login', (req, res) => {
     vault: buildVaultPayload(record),
     homeLand: loadHomeData(rawEmail) || null
   });
+});
+
+// 1-Click Portable Account + Home Land Save Code Restore (works across ANY browser/device/Render deploy!)
+app.post('/api/auth/import-code', (req, res) => {
+  const rawCode = String((req.body && req.body.code) || '').trim();
+  if (!rawCode.startsWith('WL-SAVE-')) {
+    return res.status(400).json({ error: 'Invalid Save Code (must start with WL-SAVE-).' });
+  }
+  try {
+    const decoded = JSON.parse(Buffer.from(rawCode.slice(8), 'base64url').toString('utf8'));
+    if (!decoded || !decoded.vault) {
+      return res.status(400).json({ error: 'Save Code is incomplete or corrupted.' });
+    }
+    const verified = verifyVaultPayload(decoded.vault);
+    if (!verified) {
+      return res.status(401).json({ error: 'Save Code signature failed verification.' });
+    }
+    const record = restoreAccountFromVault(verified.email, decoded.vault, decoded.homeLand || null);
+    if (!record) return res.status(400).json({ error: 'Could not restore account from Save Code.' });
+    const token = issueToken(record.email);
+    return res.json({
+      token,
+      restored: true,
+      user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450, coins: record.coins ?? 250 },
+      vault: buildVaultPayload(record),
+      homeLand: loadHomeData(record.email) || null
+    });
+  } catch (_) {
+    return res.status(400).json({ error: 'Could not read Save Code — make sure you copied the whole code!' });
+  }
 });
 
 app.post('/api/auth/restore', (req, res) => {
@@ -902,6 +973,14 @@ io.on('connection', (socket) => {
     if (joinedRealm) {
       onlineByEmail.set(userRec.email, { socketId: socket.id, realm: joinedRealm });
       socket.emit('socialState', buildSocialPayload(userRec, joinedRealm, socket.id));
+      // Immediately mirror latest signed account vault & Home Land backup to client on join!
+      if (!userRec.isGuest) {
+        const freshRec = usersDb.get(userRec.email) || userRec;
+        const vault = buildVaultPayload(freshRec);
+        if (vault) socket.emit('profileBackup', { vault });
+        const home = loadHomeData(freshRec.email);
+        if (home) socket.emit('homeBackup', { email: freshRec.email, homeLand: home });
+      }
     }
   });
 

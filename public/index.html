@@ -394,6 +394,7 @@
         </form>
         <div class="guest-divider"><span>OR JUMP RIGHT IN</span></div>
         <button id="guest-play-btn" type="button" class="guest-btn">🎮 Play as Guest (No Sign-Up Required)</button>
+        <button id="import-save-code-btn" type="button" class="guest-btn" style="margin-top:8px;background:rgba(14,116,144,0.35);border-color:rgba(56,189,248,0.45)">📥 Restore Account from Save Code</button>
       </div>
 
       <div id="signed-in-bar" class="signed-in-bar hidden">
@@ -401,7 +402,10 @@
           <span class="signed-dot"></span>
           <span>Signed in as <b id="signed-in-name">Hunter</b> (<span id="signed-in-email"></span>)</span>
         </div>
-        <button type="button" id="signout-btn" class="signout-btn">Sign Out</button>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button type="button" id="copy-save-code-btn" class="signout-btn" style="border-color:rgba(56,189,248,0.5);color:#bae6fd" title="Copy a portable Save Code with your account, coins &amp; Home Land">💾 Save Code</button>
+          <button type="button" id="signout-btn" class="signout-btn">Sign Out</button>
+        </div>
       </div>
 
       <div class="settings-row">

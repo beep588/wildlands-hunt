@@ -1545,6 +1545,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     }
     player.lastChopAt = now;
     player.wood = Math.min(2000, (player.wood || 0) + 25);
+    persistPlayerProgress(player);
     socket.emit('woodUpdate', { wood: player.wood, gained: 25 });
   };
 
@@ -1592,6 +1593,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
 
     buildings.set(item.id, item);
     saveHomeEstate();
+    persistPlayerProgress(player);
     roomEmit('buildPlaced', item);
     socket.emit('woodUpdate', { wood: player.wood });
 
@@ -1619,6 +1621,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const spec = BUILD_TYPES[item.type];
     const refund = spec ? (item.ownerId === player.id ? spec.cost : Math.round(spec.cost * 0.5)) : 5;
     player.wood = Math.min(2000, (player.wood || 0) + refund);
+    persistPlayerProgress(player);
     roomEmit('buildRemoved', { id: item.id });
     socket.emit('woodUpdate', { wood: player.wood });
   };

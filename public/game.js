@@ -6164,6 +6164,13 @@ const socket = io();
 socket.on('connect', () => {
   connStatus.textContent = 'Connected to Wildlands server — Ready to hunt & fish!';
   connStatus.classList.add('ready');
+  // Automatically rejoin after any server restart or brief disconnect so progress NEVER stops saving!
+  if (state.joined && authToken) {
+    const mode = (state.currentServer && state.currentServer.mode === 'home') ? 'home' : 'public';
+    const srvId = (state.currentServer && state.currentServer.id) || state.selectedServerId || '';
+    socket.emit('join', buildJoinPayload(mode, srvId));
+    showScorePopup('🔄 Reconnected to server — progress synced!');
+  }
 });
 socket.on('disconnect', () => {
   connStatus.textContent = 'Disconnected from server. Reconnecting...';
@@ -8187,38 +8194,51 @@ function blowDeerCall() {
 }
 
 // ============================================================================
-// Email Account Authentication + Persistent Local Vault Backup & Auto-Restore
+// Email Account Authentication + Safe Iframe Storage + Persistent Vault Backup
 // ============================================================================
+const _memStore = new Map();
+function safeStorageGet(k) {
+  try {
+    const v = window.localStorage.getItem(k);
+    if (v !== null && v !== undefined) return v;
+  } catch (_) { /* third-party iframe storage blocked */ }
+  return _memStore.has(k) ? _memStore.get(k) : '';
+}
+function safeStorageSet(k, v) {
+  _memStore.set(k, String(v));
+  try { window.localStorage.setItem(k, String(v)); } catch (_) { /* ignore iframe block */ }
+}
+function safeStorageRemove(k) {
+  _memStore.delete(k);
+  try { window.localStorage.removeItem(k); } catch (_) { /* ignore iframe block */ }
+}
+
 let authMode = 'signup'; // 'signup' | 'login'
-let authToken = localStorage.getItem('wildlands_token') || '';
+let authToken = safeStorageGet('wildlands_token') || '';
 let pendingGuestToken = '';
 let authUser = null;
 
 function saveAccountVault(vault, homeLand) {
-  try {
-    if (vault && vault.email) {
-      const em = String(vault.email).trim().toLowerCase();
-      localStorage.setItem('wildlands_vault_' + em, JSON.stringify(vault));
-      localStorage.setItem('wildlands_last_email', em);
-      if (homeLand) localStorage.setItem('wildlands_home_' + em, JSON.stringify(homeLand));
-    }
-  } catch (_) { /* ignore storage quota errors */ }
+  if (vault && vault.email) {
+    const em = String(vault.email).trim().toLowerCase();
+    safeStorageSet('wildlands_vault_' + em, JSON.stringify(vault));
+    safeStorageSet('wildlands_last_email', em);
+    if (homeLand) safeStorageSet('wildlands_home_' + em, JSON.stringify(homeLand));
+  }
 }
 
 function saveHomeVault(email, homeLand) {
-  try {
-    if (!email || !homeLand) return;
-    const em = String(email).trim().toLowerCase();
-    localStorage.setItem('wildlands_home_' + em, JSON.stringify(homeLand));
-  } catch (_) { /* ignore storage quota errors */ }
+  if (!email || !homeLand) return;
+  const em = String(email).trim().toLowerCase();
+  safeStorageSet('wildlands_home_' + em, JSON.stringify(homeLand));
 }
 
 function loadAccountVault(email) {
   try {
-    const em = String(email || localStorage.getItem('wildlands_last_email') || '').trim().toLowerCase();
+    const em = String(email || safeStorageGet('wildlands_last_email') || '').trim().toLowerCase();
     if (!em) return { vault: null, homeLand: null };
-    const rawV = localStorage.getItem('wildlands_vault_' + em);
-    const rawH = localStorage.getItem('wildlands_home_' + em);
+    const rawV = safeStorageGet('wildlands_vault_' + em);
+    const rawH = safeStorageGet('wildlands_home_' + em);
     return {
       vault: rawV ? JSON.parse(rawV) : null,
       homeLand: rawH ? JSON.parse(rawH) : null
@@ -8226,6 +8246,19 @@ function loadAccountVault(email) {
   } catch (_) {
     return { vault: null, homeLand: null };
   }
+}
+
+function clearSavedAuth() {
+  if (authUser && authUser.isGuest && authToken) {
+    pendingGuestToken = authToken;
+  }
+  authToken = '';
+  authUser = null;
+  safeStorageRemove('wildlands_token');
+  signedInBar.classList.add('hidden');
+  authSection.classList.remove('hidden');
+  if (modeChooserEl) modeChooserEl.classList.add('hidden');
+  playBtn.classList.add('hidden');
 }
 
 function showAuthError(msg) {
@@ -8248,6 +8281,8 @@ function applySignedInUI(user) {
   signedInNameEl.textContent = user.name;
   signedInEmailEl.textContent = user.isGuest ? 'Guest Mode • Sign Up to save progress' : user.email;
   if (signoutBtn) signoutBtn.textContent = user.isGuest ? 'Sign Up / Sign In' : 'Sign Out';
+  const copySaveBtn = document.getElementById('copy-save-code-btn');
+  if (copySaveBtn) copySaveBtn.classList.toggle('hidden', !!user.isGuest);
   signedInBar.classList.remove('hidden');
   authSection.classList.add('hidden');
   if (modeChooserEl) modeChooserEl.classList.remove('hidden');
@@ -8257,19 +8292,6 @@ function applySignedInUI(user) {
   } else {
     playBtn.classList.add('hidden');
   }
-}
-
-function clearSavedAuth() {
-  if (authUser && authUser.isGuest && authToken) {
-    pendingGuestToken = authToken;
-  }
-  authToken = '';
-  authUser = null;
-  localStorage.removeItem('wildlands_token');
-  signedInBar.classList.add('hidden');
-  authSection.classList.remove('hidden');
-  if (modeChooserEl) modeChooserEl.classList.add('hidden');
-  playBtn.classList.add('hidden');
 }
 
 tabSignup.addEventListener('click', () => setAuthMode('signup'));
@@ -8310,7 +8332,7 @@ authForm.addEventListener('submit', async (e) => {
     }
     pendingGuestToken = '';
     authToken = data.token;
-    localStorage.setItem('wildlands_token', authToken);
+    safeStorageSet('wildlands_token', authToken);
     if (data.vault) saveAccountVault(data.vault, data.homeLand || null);
     applySignedInUI(data.user);
     // Let the player choose between Public Hunting Day Competition and My Home Hunting Land!
@@ -8340,12 +8362,71 @@ if (guestPlayBtn) {
         return;
       }
       authToken = data.token;
-      localStorage.setItem('wildlands_token', authToken);
+      safeStorageSet('wildlands_token', authToken);
       applySignedInUI(data.user);
     } catch (_) {
       showAuthError('Could not reach server. Please try again.');
     } finally {
       guestPlayBtn.disabled = false;
+    }
+  });
+}
+
+// 1-Click Portable Save Code Export & Import (works across any device, browser, iframe, or Render redeploy!)
+const copySaveCodeBtn = document.getElementById('copy-save-code-btn');
+if (copySaveCodeBtn) {
+  copySaveCodeBtn.addEventListener('click', async () => {
+    if (!authUser || authUser.isGuest) return;
+    const cached = loadAccountVault(authUser.email);
+    if (!cached.vault) {
+      showScorePopup('Play or sign in once first so your Save Code is ready!');
+      return;
+    }
+    try {
+      const rawJson = JSON.stringify({ vault: cached.vault, homeLand: cached.homeLand || null });
+      const b64 = btoa(unescape(encodeURIComponent(rawJson))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const code = 'WL-SAVE-' + b64;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(code);
+        copySaveCodeBtn.textContent = '✅ Copied!';
+        setTimeout(() => { copySaveCodeBtn.textContent = '💾 Save Code'; }, 2400);
+        showScorePopup('💾 Portable Save Code copied! Paste it on any device or browser to restore your account & Home Land.');
+      } else {
+        window.prompt('Copy your Portable Save Code:', code);
+      }
+    } catch (_) {
+      showScorePopup('Could not copy Save Code.');
+    }
+  });
+}
+
+const importSaveCodeBtn = document.getElementById('import-save-code-btn');
+if (importSaveCodeBtn) {
+  importSaveCodeBtn.addEventListener('click', async () => {
+    showAuthError('');
+    const pasted = window.prompt('Paste your Wildlands Save Code (starts with WL-SAVE-):');
+    if (!pasted || !pasted.trim()) return;
+    importSaveCodeBtn.disabled = true;
+    try {
+      const resp = await fetch('/api/auth/import-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: pasted.trim() })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.token) {
+        showAuthError(data.error || 'Could not restore Save Code.');
+        return;
+      }
+      authToken = data.token;
+      safeStorageSet('wildlands_token', authToken);
+      if (data.vault) saveAccountVault(data.vault, data.homeLand || null);
+      applySignedInUI(data.user);
+      showScorePopup(`✅ Account "${data.user.name}" & Home Land restored!`);
+    } catch (_) {
+      showAuthError('Could not reach server to restore Save Code.');
+    } finally {
+      importSaveCodeBtn.disabled = false;
     }
   });
 }
@@ -8396,7 +8477,7 @@ if (enterHomeBtn) {
 
 // Auto-restore saved email session on load (and seamlessly recover from browser vault if server restarted!)
 (async function restoreSavedSession() {
-  const lastEmail = localStorage.getItem('wildlands_last_email') || '';
+  const lastEmail = safeStorageGet('wildlands_last_email') || '';
   if (lastEmail && authEmailInput && !authEmailInput.value) {
     authEmailInput.value = lastEmail;
     setAuthMode('login');
@@ -8424,7 +8505,7 @@ if (enterHomeBtn) {
         const rdata = await rr.json();
         if (rdata && rdata.token && rdata.user) {
           authToken = rdata.token;
-          localStorage.setItem('wildlands_token', authToken);
+          safeStorageSet('wildlands_token', authToken);
           if (rdata.vault) saveAccountVault(rdata.vault, rdata.homeLand || cached.homeLand || null);
           applySignedInUI(rdata.user);
           return;
@@ -9425,9 +9506,9 @@ const PERF_PRESETS = {
   med:  { label: 'Med',  pixelRatioCap: 1.0,  shadows: true,  shadowInterval: 3,   animalDist: 145, grassFrac: 0.78, far: 1250 },
   high: { label: 'High', pixelRatioCap: 1.25, shadows: true,  shadowInterval: 1,   animalDist: 210, grassFrac: 1.0,  far: 1600 }
 };
-let perfMode = localStorage.getItem('wildlands_gfx') || 'med';
+let perfMode = safeStorageGet('wildlands_gfx') || 'med';
 if (!PERF_PRESETS[perfMode]) perfMode = 'med';
-let perfUserPinned = !!localStorage.getItem('wildlands_gfx');
+let perfUserPinned = !!safeStorageGet('wildlands_gfx');
 const perfCfg = { ...PERF_PRESETS[perfMode] };
 let perfFrame = 0;
 let lastRadarMs = 0;
@@ -9445,7 +9526,7 @@ function applyPerfMode(mode, fromUser = false) {
   Object.assign(perfCfg, PERF_PRESETS[mode]);
   if (fromUser) {
     perfUserPinned = true;
-    try { localStorage.setItem('wildlands_gfx', mode); } catch (_) {}
+    safeStorageSet('wildlands_gfx', mode);
   }
   const dpr = Math.min(window.devicePixelRatio || 1, perfCfg.pixelRatioCap);
   renderer.setPixelRatio(dpr);
