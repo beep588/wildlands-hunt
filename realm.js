@@ -1496,7 +1496,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     if (!player || !data) return;
 
     if (data.weapon === 'bolt200' && !hasBolt200Unlocked(player)) {
-      socket.emit('buildFeedback', { ok: false, message: '🔒 APEX 200-BOLT VOLLEY requires 5,000+ Points to unlock!' });
+      socket.emit('buildFeedback', { ok: false, message: '🔒 APEX 200-BULLET MINIGUN requires 5,000+ Points to unlock!' });
       return;
     }
     const weapon = ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'bolt200'].includes(data.weapon) ? data.weapon : 'rifle';

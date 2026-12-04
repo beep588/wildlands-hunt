@@ -290,21 +290,50 @@ class SoundEngine {
 
   playBolt200Volley(distance = 0) {
     if (!this.ctx || !this.whiteBuf) return;
-    const atten = Math.max(0.06, 1 / (1 + distance * 0.024));
-    // Heavy rotary cannon pneumatic punch + cascading 200-bolt steel whoosh storm!
-    this.playNoiseBurst({ buf: 'brown', duration: 0.36, filterType: 'lowpass', freqStart: 210, freqEnd: 46, q: 1.1, gainPeak: 0.95 * atten, attack: 0.002, reverbAmt: 0.7 });
-    for (let i = 0; i < 8; i++) {
+    const atten = Math.max(0.06, 1 / (1 + distance * 0.022));
+    const distMuffle = Math.max(0.28, 1 / (1 + distance * 0.008));
+    // Real heavy 200-bullet rotary Gatling roar: 16 rapid overlapping gunpowder cracks + propellant bass + brass casing clatter!
+    this.playNoiseBurst({ buf: 'brown', duration: 0.52, filterType: 'lowpass', freqStart: 195, freqEnd: 48, q: 1.0, gainPeak: 1.05 * atten, attack: 0.004, reverbAmt: 0.75 });
+    for (let i = 0; i < 16; i++) {
+      const off = i * 0.022;
       this.playNoiseBurst({
-        buf: i % 2 === 0 ? 'white' : 'pink',
-        startOffset: i * 0.032,
-        duration: 0.085,
+        buf: 'white',
+        startOffset: off,
+        duration: 0.032,
         filterType: 'bandpass',
-        freqStart: 2400 + i * 260,
-        freqEnd: 950,
-        q: 2.8,
-        gainPeak: 0.22 * atten,
-        attack: 0.003,
-        reverbAmt: 0.55
+        freqStart: (2800 + (i % 4) * 320) * distMuffle,
+        freqEnd: 900 * distMuffle,
+        q: 1.4,
+        gainPeak: 0.34 * atten,
+        attack: 0.001,
+        reverbAmt: 0.65
+      });
+      if (i % 2 === 0) {
+        this.playNoiseBurst({
+          buf: 'pink',
+          startOffset: off + 0.006,
+          duration: 0.065,
+          filterType: 'lowpass',
+          freqStart: 2200 * distMuffle,
+          freqEnd: 240,
+          q: 0.8,
+          gainPeak: 0.28 * atten,
+          attack: 0.001,
+          reverbAmt: 0.5
+        });
+      }
+    }
+    // Metallic cascading brass shell casings hitting the dirt
+    for (let c = 0; c < 6; c++) {
+      this.playNoiseBurst({
+        buf: 'white',
+        startOffset: 0.14 + c * 0.055,
+        duration: 0.022,
+        filterType: 'bandpass',
+        freqStart: 5600 + (c % 3) * 600,
+        q: 6.5,
+        gainPeak: 0.06 * atten,
+        attack: 0.001
       });
     }
   }
@@ -4053,24 +4082,40 @@ function buildBolt200Mesh() {
   return g;
 }
 
-// GPU-Instanced 400-Bolt Pool (1 Draw Call = Zero Freeze when unleashing 200 bolts at once!)
+// GPU-Instanced 400-Bullet Tracer Pool + 160 Brass Shell Casing Pool (2 Draw Calls = Zero Lag!)
 const BOLT_POOL_MAX = 400;
 const boltPool = [];
 let boltPoolCursor = 0;
-const _boltGeo = new THREE.CylinderGeometry(0.018, 0.008, 1.35, 5);
+const _boltGeo = new THREE.CylinderGeometry(0.009, 0.024, 2.35, 5);
 _boltGeo.rotateX(Math.PI / 2);
-const _boltMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+const _boltMat = new THREE.MeshBasicMaterial({ color: 0xffb32b });
 const boltVolleyInst = new THREE.InstancedMesh(_boltGeo, _boltMat, BOLT_POOL_MAX);
 boltVolleyInst.frustumCulled = false;
 boltVolleyInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 const _boltDummy = new THREE.Object3D();
 const _boltHideMat = new THREE.Matrix4().makeScale(0, 0, 0);
 for (let i = 0; i < BOLT_POOL_MAX; i++) {
-  boltPool.push({ active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, stuck: false });
+  boltPool.push({ active: false, delay: 0, startOrigin: new THREE.Vector3(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, followLocal: false });
   boltVolleyInst.setMatrixAt(i, _boltHideMat);
 }
 boltVolleyInst.instanceMatrix.needsUpdate = true;
 scene.add(boltVolleyInst);
+
+// Spinning brass shell casings ejected during 200-bullet Gatling bursts!
+const BRASS_POOL_MAX = 160;
+const brassPool = [];
+let brassPoolCursor = 0;
+const _brassGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.068, 6);
+const _brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.92 });
+const brassBurstInst = new THREE.InstancedMesh(_brassGeo, _brassMat, BRASS_POOL_MAX);
+brassBurstInst.frustumCulled = false;
+brassBurstInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+for (let i = 0; i < BRASS_POOL_MAX; i++) {
+  brassPool.push({ active: false, delay: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), rot: new THREE.Vector3(), life: 0 });
+  brassBurstInst.setMatrixAt(i, _boltHideMat);
+}
+brassBurstInst.instanceMatrix.needsUpdate = true;
+scene.add(brassBurstInst);
 
 const _boltUp = new THREE.Vector3(0, 1, 0);
 const _boltRight = new THREE.Vector3();
@@ -4078,13 +4123,14 @@ const _boltRealUp = new THREE.Vector3();
 const _boltDir = new THREE.Vector3();
 const _boltLook = new THREE.Vector3();
 
-function spawnBolt200Volley(origin, baseDir, spreadRad = 0.095) {
+function spawnBolt200Volley(origin, baseDir, spreadRad = 0.085, isLocal = false) {
   _boltDir.copy(baseDir).normalize();
   _boltRight.crossVectors(_boltDir, _boltUp);
   if (_boltRight.lengthSq() < 0.001) _boltRight.set(1, 0, 0);
   else _boltRight.normalize();
   _boltRealUp.crossVectors(_boltRight, _boltDir).normalize();
 
+  // Launch 200 real supersonic fiery tracer bullets pouring out in a rapid 0.34s rotary stream!
   for (let i = 0; i < 200; i++) {
     const b = boltPool[boltPoolCursor];
     boltPoolCursor = (boltPoolCursor + 1) % BOLT_POOL_MAX;
@@ -4092,18 +4138,34 @@ function spawnBolt200Volley(origin, baseDir, spreadRad = 0.095) {
     const rad = Math.sqrt(Math.random()) * spreadRad;
     const sx = Math.cos(ang) * rad;
     const sy = Math.sin(ang) * rad;
-    const spd = 115 + Math.random() * 55;
-    b.pos.copy(origin)
-      .addScaledVector(_boltRight, (Math.random() - 0.5) * 0.14)
-      .addScaledVector(_boltRealUp, (Math.random() - 0.5) * 0.14);
+    const spd = 185 + Math.random() * 65;
+    b.startOrigin.copy(origin)
+      .addScaledVector(_boltRight, (Math.random() - 0.5) * 0.1)
+      .addScaledVector(_boltRealUp, (Math.random() - 0.5) * 0.1);
+    b.pos.copy(b.startOrigin);
     b.vel.copy(_boltDir)
       .addScaledVector(_boltRight, sx)
       .addScaledVector(_boltRealUp, sy)
       .normalize()
       .multiplyScalar(spd);
-    b.life = 1.65 + Math.random() * 0.65;
-    b.stuck = false;
+    b.delay = (i / 200) * 0.34;
+    b.life = 1.15 + Math.random() * 0.35;
+    b.followLocal = isLocal;
     b.active = true;
+  }
+
+  // Eject a fountain of 72 spinning golden brass shell casings out the side of the Gatling gun!
+  for (let i = 0; i < 72; i++) {
+    const c = brassPool[brassPoolCursor];
+    brassPoolCursor = (brassPoolCursor + 1) % BRASS_POOL_MAX;
+    c.delay = (i / 72) * 0.34;
+    c.pos.copy(origin).addScaledVector(_boltRight, 0.16).addScaledVector(_boltRealUp, -0.05);
+    c.vel.copy(_boltRight).multiplyScalar(2.4 + Math.random() * 2.2)
+      .addScaledVector(_boltRealUp, 1.4 + Math.random() * 1.8)
+      .addScaledVector(_boltDir, (Math.random() - 0.5) * 1.4);
+    c.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    c.life = 0.85 + Math.random() * 0.35;
+    c.active = true;
   }
 }
 
@@ -4181,7 +4243,7 @@ const WEAPONS = {
   fishing_rod: { name: 'EMERALD FISHING ROD', maxAmmo: 1, reloadTime: 0.5, cooldown: 0.4, pipClass: 'rod', scopeFov: 64 },
   hammer: { name: 'CABIN BUILDER HAMMER', maxAmmo: 1, reloadTime: 0.3, cooldown: 0.28, pipClass: 'rod', scopeFov: 70 },
   camera: { name: 'WILDLIFE DSLR CAMERA', maxAmmo: 1, reloadTime: 0.3, cooldown: 0.5, pipClass: 'rod', scopeFov: 26 },
-  bolt200: { name: 'APEX 200-BOLT VOLLEY', maxAmmo: 3, reloadTime: 2.3, cooldown: 0.8, pipClass: 'sniper', scopeFov: 42, unlockScore: 5000 }
+  bolt200: { name: 'APEX 200-BULLET MINIGUN', maxAmmo: 3, reloadTime: 2.3, cooldown: 0.8, pipClass: 'sniper', scopeFov: 42, unlockScore: 5000 }
 };
 
 const isEmbedded = window.self !== window.top;
@@ -4638,13 +4700,13 @@ function updateBolt200UnlockUI(newScore, announce = true) {
   const slotEl = document.getElementById('bolt200-slot');
   if (slotEl) {
     slotEl.classList.toggle('locked', !unlocked);
-    slotEl.innerHTML = unlocked ? '<kbd>9</kbd>⚡200' : '<kbd>9</kbd>🔒5K';
+    slotEl.innerHTML = unlocked ? '<kbd>9</kbd>🔥200' : '<kbd>9</kbd>🔒5K';
   }
   if (unlocked && !state.bolt200Unlocked) {
     state.bolt200Unlocked = true;
     if (announce && state.joined) {
       sound.playChestOpen();
-      showScorePopup('⚡ UNLOCKED: APEX 200-BOLT VOLLEY! Press [9] to unleash 200 bolts!');
+      showScorePopup('🔥 UNLOCKED: APEX 200-BULLET MINIGUN! Press [9] to unleash 200 bullets!');
     }
   }
 }
@@ -4653,7 +4715,7 @@ function switchWeapon(w) {
   if (!WEAPONS[w] || state.weapon === w) return;
   const unlockReq = WEAPONS[w].unlockScore;
   if (unlockReq && !state.vipBolt200 && (state.score || 0) < unlockReq) {
-    showScorePopup(`🔒 LOCKED — Reach ${unlockReq.toLocaleString()}+ Points for APEX 200-BOLT VOLLEY! (${Math.round(state.score || 0).toLocaleString()} pts)`);
+    showScorePopup(`🔒 LOCKED — Reach ${unlockReq.toLocaleString()}+ Points for APEX 200-BULLET MINIGUN! (${Math.round(state.score || 0).toLocaleString()} pts)`);
     return;
   }
   if (state.weapon === 'fishing_rod') cancelFishing();
@@ -6471,14 +6533,16 @@ function fireWeapon(drawPower = 1.0) {
     }
     socket.emit('playerShoot', { weapon: 'shotgun', origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, endPoint: { x: firstEnd.x, y: firstEnd.y, z: firstEnd.z }, pellets, hits, hitPlayerId, hitOutlawId, isHeadshot: pvpHead, hitTerrain: anyTerrain });
   } else if (state.weapon === 'bolt200') {
-    state.recoilPitch += 0.075; state.recoilZ = 0.19; state.muzzleFlashTimer = 0.12;
+    state.recoilPitch += 0.085; state.recoilZ = 0.21; state.muzzleFlashTimer = 0.36;
     state.bolt200Spin = 1.0;
-    state.cameraShake = Math.max(state.cameraShake, 0.35);
+    state.cameraShake = Math.max(state.cameraShake, 0.42);
     sound.playBolt200Volley(0);
     spawnGunSmoke(muzzleOrigin);
-    const centerRay = castRayForShot(0, 0, 220);
-    const spreadRad = state.aiming ? 0.065 : 0.11;
-    spawnBolt200Volley(muzzleOrigin, centerRay.dir, spreadRad);
+    setTimeout(() => spawnGunSmoke(getMuzzleWorldPos()), 120);
+    setTimeout(() => spawnGunSmoke(getMuzzleWorldPos()), 240);
+    const centerRay = castRayForShot(0, 0, 240);
+    const spreadRad = state.aiming ? 0.055 : 0.095;
+    spawnBolt200Volley(muzzleOrigin, centerRay.dir, spreadRad, true);
     const hits = [];
     const hitAnimalSet = new Set();
     let anyTerrain = false, hitPlayerId = null, hitOutlawId = null, pvpHead = false;
@@ -8687,36 +8751,71 @@ function animate() {
       if (ar.stickTimer <= 0) { scene.remove(ar.mesh); flyingArrows.splice(i, 1); }
     }
   }
-  // Animate GPU-Instanced 200-Bolt Volley Pool (1 Draw Call, Zero Lag!)
+  // Animate GPU-Instanced 200-Bullet Tracer Stream & Brass Shell Casing Fountain (2 Draw Calls, Zero Lag!)
   let boltsDirty = false;
+  const _liveMuzzle = state.joined && state.weapon === 'bolt200' ? getMuzzleWorldPos() : null;
   for (let i = 0; i < BOLT_POOL_MAX; i++) {
     const b = boltPool[i];
     if (!b.active) continue;
     boltsDirty = true;
+    if (b.delay > 0) {
+      b.delay -= dt;
+      if (b.delay <= 0 && b.followLocal && _liveMuzzle) b.pos.copy(_liveMuzzle);
+      boltVolleyInst.setMatrixAt(i, _boltHideMat);
+      continue;
+    }
     b.life -= dt;
     if (b.life <= 0) {
       b.active = false;
       boltVolleyInst.setMatrixAt(i, _boltHideMat);
       continue;
     }
-    if (!b.stuck) {
-      b.vel.y -= 16.5 * dt;
-      b.pos.addScaledVector(b.vel, dt);
-      const gY = T.getHeight(b.pos.x, b.pos.z);
-      if (b.pos.y <= gY) {
-        b.pos.y = gY;
-        b.stuck = true;
-        b.life = Math.min(b.life, 0.75);
-      }
-      _boltDummy.position.copy(b.pos);
-      _boltLook.copy(b.pos).add(b.vel);
-      _boltDummy.lookAt(_boltLook);
-      _boltDummy.scale.setScalar(1);
-      _boltDummy.updateMatrix();
-      boltVolleyInst.setMatrixAt(i, _boltDummy.matrix);
+    b.vel.y -= 9.5 * dt;
+    b.pos.addScaledVector(b.vel, dt);
+    const gY = T.getHeight(b.pos.x, b.pos.z);
+    if (b.pos.y <= gY) {
+      b.active = false;
+      boltVolleyInst.setMatrixAt(i, _boltHideMat);
+      continue;
     }
+    _boltDummy.position.copy(b.pos);
+    _boltLook.copy(b.pos).add(b.vel);
+    _boltDummy.lookAt(_boltLook);
+    _boltDummy.scale.setScalar(1);
+    _boltDummy.updateMatrix();
+    boltVolleyInst.setMatrixAt(i, _boltDummy.matrix);
   }
   if (boltsDirty) boltVolleyInst.instanceMatrix.needsUpdate = true;
+
+  let brassDirty = false;
+  for (let i = 0; i < BRASS_POOL_MAX; i++) {
+    const c = brassPool[i];
+    if (!c.active) continue;
+    brassDirty = true;
+    if (c.delay > 0) {
+      c.delay -= dt;
+      if (c.delay <= 0 && _liveMuzzle) c.pos.copy(_liveMuzzle);
+      brassBurstInst.setMatrixAt(i, _boltHideMat);
+      continue;
+    }
+    c.life -= dt;
+    if (c.life <= 0) {
+      c.active = false;
+      brassBurstInst.setMatrixAt(i, _boltHideMat);
+      continue;
+    }
+    c.vel.y -= 14.5 * dt;
+    c.pos.addScaledVector(c.vel, dt);
+    const gY = T.getHeight(c.pos.x, c.pos.z) + 0.03;
+    if (c.pos.y < gY) { c.pos.y = gY; c.vel.y = Math.abs(c.vel.y) * 0.35; c.vel.x *= 0.6; c.vel.z *= 0.6; }
+    c.rot.x += dt * 16; c.rot.z += dt * 12;
+    _boltDummy.position.copy(c.pos);
+    _boltDummy.rotation.set(c.rot.x, c.rot.y, c.rot.z);
+    _boltDummy.scale.setScalar(1);
+    _boltDummy.updateMatrix();
+    brassBurstInst.setMatrixAt(i, _boltDummy.matrix);
+  }
+  if (brassDirty) brassBurstInst.instanceMatrix.needsUpdate = true;
 
   for (let i = impactParticles.length - 1; i >= 0; i--) {
     const ip = impactParticles[i]; ip.life -= dt;
