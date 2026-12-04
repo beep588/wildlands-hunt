@@ -111,7 +111,8 @@ const BUILD_TYPES = {
   cabin_hut: { name: 'Little Cabin', cost: 40 },
   hunting_lodge: { name: 'Grand Lodge', cost: 75 },
   treehouse: { name: 'Forest Treehouse', cost: 55 },
-  hunting_tower: { name: 'Hunting Tower', cost: 50 }
+  hunting_tower: { name: 'Hunting Tower', cost: 50 },
+  mg_tower: { name: 'MG Turret Tower', cost: 65 }
 };
 
 let activeEvent = null;
@@ -1095,6 +1096,8 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     damage = Math.round((isHeadshot ? 145 : 88) * pwr);
   } else if (weapon === 'bolt200') {
     damage = isHeadshot ? 360 : 240;
+  } else if (weapon === 'mg_turret') {
+    damage = isHeadshot ? 95 : 58;
   }
 
   if (Array.isArray(player.ownedItems) && player.ownedItems.includes('hollow_point')) {
@@ -1499,8 +1502,8 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       socket.emit('buildFeedback', { ok: false, message: '🔒 APEX 200-BULLET MINIGUN requires 5,000+ Points to unlock!' });
       return;
     }
-    const weapon = ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'bolt200'].includes(data.weapon) ? data.weapon : 'rifle';
-    const minCd = weapon === 'repeater' ? 230 : (weapon === 'shotgun' ? 320 : (weapon === 'bow' ? 380 : (weapon === 'bolt200' ? 700 : (weapon === 'sniper' ? 950 : 500))));
+    const weapon = ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'bolt200', 'mg_turret'].includes(data.weapon) ? data.weapon : 'rifle';
+    const minCd = weapon === 'mg_turret' ? 60 : (weapon === 'repeater' ? 230 : (weapon === 'shotgun' ? 320 : (weapon === 'bow' ? 380 : (weapon === 'bolt200' ? 700 : (weapon === 'sniper' ? 950 : 500)))));
     const now = Date.now();
     if (now - player.lastShotAt < minCd) return;
     player.lastShotAt = now;
@@ -1530,7 +1533,8 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
           anyHit = true;
           const isHeadshot = !!data.isHeadshot;
           const pvpDmg = weapon === 'bolt200' ? 100
-            : weapon === 'sniper' ? (isHeadshot ? 100 : 75)
+            : weapon === 'mg_turret' ? (isHeadshot ? 48 : 28)
+              : weapon === 'sniper' ? (isHeadshot ? 100 : 75)
               : weapon === 'rifle' ? (isHeadshot ? 100 : 48)
                 : weapon === 'shotgun' ? Math.round(clamp(1.15 - dist / 42, 0.25, 1.0) * (isHeadshot ? 105 : 82))
                   : weapon === 'bow' ? (isHeadshot ? 95 : 55)

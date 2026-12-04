@@ -338,6 +338,15 @@ class SoundEngine {
     }
   }
 
+  playMgShot(distance = 0) {
+    if (!this.ctx || !this.whiteBuf) return;
+    const atten = Math.max(0.05, 1 / (1 + distance * 0.024));
+    const muf = Math.max(0.28, 1 / (1 + distance * 0.009));
+    // Crisp heavy belt-fed machine gun crack + mechanical bolt slam (0ms reload full-auto!)
+    this.playNoiseBurst({ buf: 'white', duration: 0.036, filterType: 'bandpass', freqStart: 2900 * muf, freqEnd: 820 * muf, q: 1.5, gainPeak: 0.44 * atten, attack: 0.001, reverbAmt: 0.65 });
+    this.playNoiseBurst({ buf: 'brown', duration: 0.085, filterType: 'lowpass', freqStart: 190, freqEnd: 48, q: 1.0, gainPeak: 0.62 * atten, attack: 0.001, reverbAmt: 0.45 });
+  }
+
   playSplash(big = false) {
     if (!this.ctx || !this.pinkBuf) return;
     const now = this.ctx.currentTime;
@@ -1230,6 +1239,7 @@ const BUILD_CATALOG = [
   { type: 'hunting_lodge', label: 'Grand Lodge', cost: 75, gridSnap: false },
   { type: 'treehouse', label: 'Treehouse', cost: 55, gridSnap: false },
   { type: 'hunting_tower', label: 'Hunt Tower', cost: 50, gridSnap: false },
+  { type: 'mg_tower', label: 'MG Turret', cost: 65, gridSnap: false },
   { type: 'campfire', label: 'Campfire', cost: 12, gridSnap: false },
   { type: 'lantern', label: 'Lantern', cost: 6, gridSnap: false }
 ];
@@ -1341,6 +1351,93 @@ function populateHuntingTower(g, deckH, add, mats, isGhost = false) {
   roof.rotation.y = Math.PI / 4;
   const lant = add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), glowMat));
   lant.position.set(1.78, deckH + 2.55, 1.78);
+}
+
+function populateMgTower(g, deckH, add, mats, isGhost = false) {
+  populateHuntingTower(g, deckH, add, mats, isGhost);
+
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.36, metalness: 0.86 });
+  const barrelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.9 });
+  const oliveMat = new THREE.MeshStandardMaterial({ color: 0x3f4f36, roughness: 0.85 });
+  const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x9c8b6e, roughness: 0.96 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.9 });
+
+  // Fortified sandbag parapet on the 3 firing sides + olive ammo crates on deck
+  const bagGeo = new THREE.CapsuleGeometry(0.22, 0.52, 5, 8);
+  bagGeo.rotateZ(Math.PI / 2);
+  for (let i = -1; i <= 1; i++) {
+    const b1 = add(new THREE.Mesh(bagGeo, sandbagMat)); b1.position.set(i * 1.15, deckH + 0.36, -1.96);
+    const b2 = add(new THREE.Mesh(bagGeo, sandbagMat)); b2.position.set(i * 1.15, deckH + 0.36, 1.96);
+    const b3 = add(new THREE.Mesh(bagGeo, sandbagMat)); b3.position.set(-1.96, deckH + 0.36, i * 1.15); b3.rotation.y = Math.PI / 2;
+  }
+  const crate1 = add(new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.44), oliveMat));
+  crate1.position.set(-1.35, deckH + 0.35, 1.35);
+  const crate2 = add(new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.36, 0.4), oliveMat));
+  crate2.position.set(-1.32, deckH + 0.72, 1.32); crate2.rotation.y = 0.25;
+
+  // Heavy steel tripod pedestal mounted at center of the watchtower deck
+  const ped = add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 1.38, 10), steelMat));
+  ped.position.set(0, deckH + 0.82, 0);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
+    const leg = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.35, 7), steelMat));
+    leg.position.set(Math.cos(a) * 0.42, deckH + 0.56, Math.sin(a) * 0.42);
+    leg.rotation.z = Math.cos(a) * 0.52;
+    leg.rotation.x = -Math.sin(a) * 0.52;
+  }
+
+  // 360-degree Swiveling Heavy Belt-Fed Machine Gun Turret!
+  const yawPivot = new THREE.Group();
+  yawPivot.position.set(0, deckH + 1.54, 0);
+  g.add(yawPivot);
+
+  const pitchPivot = new THREE.Group();
+  yawPivot.add(pitchPivot);
+
+  const cradle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.78), steelMat);
+  cradle.position.set(0, 0, -0.05);
+  const topCover = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.08, 0.62), barrelMat);
+  topCover.position.set(0, 0.14, -0.04);
+
+  // Perforated heavy cooling jacket + extended precision barrel + muzzle brake
+  const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.078, 0.92, 12), barrelMat);
+  jacket.rotation.x = Math.PI / 2;
+  jacket.position.set(0, 0.03, -0.78);
+  const innerBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 1.28, 10), steelMat);
+  innerBarrel.rotation.x = Math.PI / 2;
+  innerBarrel.position.set(0, 0.03, -0.98);
+  const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.045, 0.16, 10), brassMat);
+  muzzleBrake.rotation.x = Math.PI / 2;
+  muzzleBrake.position.set(0, 0.03, -1.62);
+
+  // Side-mounted olive ammo drum + visible golden brass bullet belt feeding into receiver!
+  const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 0.34), oliveMat);
+  ammoBox.position.set(-0.26, -0.06, -0.1);
+  for (let b = 0; b < 5; b++) {
+    const link = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.12, 6), brassMat);
+    link.rotation.x = Math.PI / 2;
+    link.position.set(-0.18 + b * 0.025, 0.04 + Math.sin(b * 0.6) * 0.02, -0.12 + (b - 2) * 0.035);
+    pitchPivot.add(link);
+  }
+
+  // Twin rear spade grips + iron ring anti-aircraft sight
+  [-0.1, 0.1].forEach(gx => {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 7), steelMat);
+    grip.position.set(gx, -0.04, 0.42);
+    pitchPivot.add(grip);
+  });
+  const sightRing = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.008, 8, 16), brassMat);
+  sightRing.position.set(0, 0.24, -0.34);
+
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0, depthWrite: false });
+  const flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), flashMat);
+  flashMesh.position.set(0, 0.03, -1.78);
+
+  pitchPivot.add(cradle, topCover, jacket, innerBarrel, muzzleBrake, ammoBox, sightRing, flashMesh);
+  if (!isGhost) {
+    pitchPivot.traverse(o => { if (o.isMesh && o !== flashMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  }
+  g.userData.turret = { yawPivot, pitchPivot, flashMesh, flashMat, deckH };
 }
 
 function populateTreehouse(g, deckH, add, mats, isGhost = false) {
@@ -1595,6 +1692,8 @@ function buildStructureMesh(type, isGhost = false, buildId = null) {
     populateTreehouse(g, 4.8, add, { logMat, plankMat, roofMat, glowMat, foliageMat }, isGhost);
   } else if (type === 'hunting_tower') {
     populateHuntingTower(g, 5.1, add, { logMat, plankMat, roofMat, glowMat }, isGhost);
+  } else if (type === 'mg_tower') {
+    populateMgTower(g, 5.1, add, { logMat, plankMat, roofMat, glowMat }, isGhost);
   }
 
   if (isGhost) {
@@ -3964,6 +4063,10 @@ function applyClientMap(mapId) {
   GEYSERS.forEach(gs => { gs.y = T.getHeight(gs.x, gs.z); });
   SKEET_MACHINE.y = T.getHeight(SKEET_MACHINE.x, SKEET_MACHINE.z);
   wildHorses.forEach(h => { h.y = T.getHeight(h.x, h.z); h.mesh.position.y = h.y; });
+  if (landmarkMgTower) {
+    landmarkMgTower.y = T.getHeight(landmarkMgTower.x, landmarkMgTower.z);
+    landmarkMgTower.mesh.position.y = landmarkMgTower.y;
+  }
   hotAirBalloon.x = hotAirBalloon.homeX; hotAirBalloon.z = hotAirBalloon.homeZ;
   hotAirBalloon.y = T.getHeight(hotAirBalloon.homeX, hotAirBalloon.homeZ);
   hotAirBalloon.mesh.position.set(hotAirBalloon.x, hotAirBalloon.y, hotAirBalloon.z);
@@ -4169,6 +4272,66 @@ function spawnBolt200Volley(origin, baseDir, spreadRad = 0.085, isLocal = false)
   }
 }
 
+function spawnMgTracerBullet(origin, baseDir, ejectBrass = true) {
+  _boltDir.copy(baseDir).normalize();
+  _boltRight.crossVectors(_boltDir, _boltUp);
+  if (_boltRight.lengthSq() < 0.001) _boltRight.set(1, 0, 0);
+  else _boltRight.normalize();
+  _boltRealUp.crossVectors(_boltRight, _boltDir).normalize();
+
+  const b = boltPool[boltPoolCursor];
+  boltPoolCursor = (boltPoolCursor + 1) % BOLT_POOL_MAX;
+  b.startOrigin.copy(origin);
+  b.pos.copy(origin);
+  b.vel.copy(_boltDir).multiplyScalar(235);
+  b.delay = 0;
+  b.life = 1.25;
+  b.followLocal = false;
+  b.active = true;
+
+  if (ejectBrass) {
+    const c = brassPool[brassPoolCursor];
+    brassPoolCursor = (brassPoolCursor + 1) % BRASS_POOL_MAX;
+    c.delay = 0;
+    c.pos.copy(origin).addScaledVector(_boltDir, -1.15).addScaledVector(_boltRight, 0.22);
+    c.vel.copy(_boltRight).multiplyScalar(2.6 + Math.random() * 1.6)
+      .addScaledVector(_boltRealUp, 1.4 + Math.random() * 1.2)
+      .addScaledVector(_boltDir, (Math.random() - 0.5) * 0.9);
+    c.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    c.life = 0.85;
+    c.active = true;
+  }
+}
+
+// Permanent Climbable Heavy Machine-Gun Fort Watchtower right next to Hunter's Camp!
+const landmarkMgTower = (() => {
+  const x = -24, z = -26, rotY = 0.72, deckH = 5.1;
+  const y = T.getHeight(x, z);
+  const mesh = buildStructureMesh('mg_tower', false, null);
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = rotY;
+  scene.add(mesh);
+  return { id: 'landmark_mg_tower', name: 'Camp Heavy MG Tower', x, y, z, rotY, deckH, mesh, turret: mesh.userData.turret };
+})();
+
+function findNearbyMgTurret() {
+  const check = (item) => {
+    if (!item || !item.turret) return null;
+    const gunY = item.y + (item.deckH || 5.1) + 0.25;
+    const horizD = Math.hypot(state.pos.x - item.x, state.pos.z - item.z);
+    if (horizD <= 3.1 && Math.abs(state.pos.y - gunY) <= 2.3) return item;
+    return null;
+  };
+  const lm = check(landmarkMgTower);
+  if (lm) return lm;
+  for (const { data: b, mesh } of buildingsMap.values()) {
+    if (b.type !== 'mg_tower' || !mesh.userData.turret) continue;
+    const found = check({ id: b.id, name: 'Built MG Turret Tower', x: b.x, y: b.y, z: b.z, rotY: b.rotY || 0, deckH: 5.1, mesh, turret: mesh.userData.turret });
+    if (found) return found;
+  }
+  return null;
+}
+
 // ============================================================================
 // First-Person Viewmodels (9 Items!) & 3D Fishing Bobber + Line
 // ============================================================================
@@ -4263,6 +4426,7 @@ const state = {
   lastCombatWeapon: 'rifle',
   ammoByWeapon: { rifle: 5, shotgun: 2, bow: 99, sniper: 3, repeater: 8, fishing_rod: 1, hammer: 1, camera: 1, bolt200: 3 },
   score: 0, bolt200Unlocked: false, bolt200Spin: 0,
+  inTurret: null, lmbHeld: false, mgCooldown: 0, mgFlashTimer: 0,
   aiming: false, aimFactor: 0,
   reloading: false, reloadTimer: 0,
   shotCooldown: 0, callCooldown: 0,
@@ -5296,6 +5460,8 @@ socket.on('worldInit', (data) => {
   vehiclesMap.clear();
   state.drivingAtvId = null;
   state.zipline = null;
+  state.inTurret = null;
+  state.lmbHeld = false;
   (data.vehicles || []).forEach(upsertVehicleClient);
 
   for (const b of barrelsMap.values()) scene.remove(b.mesh);
@@ -5514,6 +5680,9 @@ socket.on('bulletFired', (evt) => {
     if (evt.weapon === 'bolt200') {
       sound.playBolt200Volley(start.distanceTo(state.pos));
       spawnBolt200Volley(start, end.clone().sub(start).normalize(), 0.09);
+    } else if (evt.weapon === 'mg_turret') {
+      sound.playMgShot(start.distanceTo(state.pos));
+      spawnMgTracerBullet(start, end.clone().sub(start).normalize(), false);
     } else {
       sound.playGunshot(start.distanceTo(state.pos), evt.weapon || 'rifle');
       if (evt.pellets && evt.pellets.length) evt.pellets.forEach(pt => spawnTracer(start, new THREE.Vector3(pt.x, pt.y, pt.z), 0xffcc66));
@@ -6337,6 +6506,15 @@ function snapWildlifePhoto() {
 
 function tryChopTree() {
   if (!state.joined) return;
+  // 0. Dismount Heavy Machine Gun Turret!
+  if (state.inTurret) {
+    const t = state.inTurret;
+    if (t.turret && t.turret.flashMat) t.turret.flashMat.opacity = 0;
+    state.inTurret = null;
+    state.lmbHeld = false;
+    showScorePopup('🔫 Stepped off Heavy Machine Gun Turret');
+    return;
+  }
   // 1. Release Zipline early if currently riding
   if (state.zipline) {
     state.zipline = null;
@@ -6381,6 +6559,18 @@ function tryChopTree() {
   // 3B. Open Hunter's Camp Outfitter Trading Post Shop!
   if (Math.hypot(state.pos.x - TRADING_POST.x, state.pos.z - TRADING_POST.z) <= 4.6) {
     toggleShopModal(true);
+    return;
+  }
+  // 3B2. Mount Nearby Heavy Machine-Gun Tower Turret (0ms Reload • Infinite Belt)!
+  const nearTurret = findNearbyMgTurret();
+  if (nearTurret) {
+    cancelFishing();
+    state.inTurret = nearTurret;
+    state.reloading = false;
+    state.crouching = false;
+    state.mgCooldown = 0;
+    sound.playBoltCycle();
+    showScorePopup('🔫 MOUNTED HEAVY MACHINE GUN! Hold [LMB] — 0ms Reload Infinite Belt! • [E] Dismount');
     return;
   }
   // 3C. Hop into Hot Air Balloon Basket!
@@ -6617,6 +6807,36 @@ function fireWeapon(drawPower = 1.0) {
   }
 }
 
+function fireMgTurretShot() {
+  const t = state.inTurret;
+  if (!t || !t.turret) return;
+  state.mgCooldown = 0.066; // ~15 rounds/sec, 0ms reload time, infinite belt!
+  state.mgFlashTimer = 0.055;
+  state.recoilPitch += (Math.random() * 0.008 + 0.005);
+  state.cameraShake = Math.max(state.cameraShake, 0.12);
+  sound.playMgShot(0);
+
+  const muzzleWorld = new THREE.Vector3();
+  t.turret.flashMesh.getWorldPosition(muzzleWorld);
+  const spread = state.aiming ? 0.008 : 0.018;
+  const r = castRayForShot((Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2, 300);
+  spawnMgTracerBullet(muzzleWorld, r.dir, true);
+  if (Math.random() < 0.35) spawnGunSmoke(muzzleWorld);
+
+  if (r.hitBarrelId || r.hitClayId || typeof r.hitMigIdx === 'number' || r.hitTargetIdx !== null) handleWorldPropShot(r);
+  else if (r.hitAnimalId || r.hitPlayerId || r.hitOutlawId) spawnBloodSpray(r.endPoint, 14, 7.0, r.dir);
+  else if (r.hitTerrain && Math.random() < 0.5) spawnImpactBurst(r.endPoint, 0xfde047);
+
+  socket.emit('playerShoot', {
+    weapon: 'mg_turret',
+    origin: { x: muzzleWorld.x, y: muzzleWorld.y, z: muzzleWorld.z },
+    dir: { x: r.dir.x, y: r.dir.y, z: r.dir.z },
+    endPoint: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z },
+    hitAnimalId: r.hitAnimalId, hitPlayerId: r.hitPlayerId, hitOutlawId: r.hitOutlawId,
+    isHeadshot: r.isHeadshot, hitTerrain: r.hitTerrain
+  });
+}
+
 function blowDeerCall() {
   if (!state.joined || state.callCooldown > 0) return;
   state.callCooldown = 5.0;
@@ -6759,7 +6979,7 @@ document.addEventListener('pointerlockchange', () => {
   state.pointerLocked = document.pointerLockElement === renderer.domElement;
   if (state.pointerLocked) { state.embedFallback = false; menuOverlay.classList.add('hidden'); }
   else {
-    state.aiming = false; state.bowDrawing = false;
+    state.aiming = false; state.bowDrawing = false; state.lmbHeld = false;
     Object.keys(keys).forEach(k => (keys[k] = false));
     if (state.joined && !state.isTypingChat && !state.shopOpen && !state.serverModalOpen && !state.embedFallback) menuOverlay.classList.remove('hidden');
   }
@@ -6801,13 +7021,17 @@ window.addEventListener('mousedown', (e) => {
     if (e.button === 0) { state.draggingLook = true; state.lastDragX = e.clientX; state.lastDragY = e.clientY; }
   }
   if (e.button === 0) {
-    if (state.weapon === 'bow') {
+    state.lmbHeld = true;
+    if (state.inTurret) {
+      if (state.mgCooldown <= 0) fireMgTurretShot();
+    } else if (state.weapon === 'bow') {
       if (state.shotCooldown <= 0) { state.bowDrawing = true; state.bowCharge = 0.15; bowChargeWrap.classList.remove('hidden'); }
     } else if (state.pointerLocked) {
       fireWeapon(1.0);
     }
   } else if (e.button === 2) {
-    if (state.weapon === 'fishing_rod') cancelFishing();
+    if (state.inTurret) { state.rmbAiming = true; state.aiming = true; }
+    else if (state.weapon === 'fishing_rod') cancelFishing();
     else if (state.weapon === 'hammer') tryDemolishBuilding();
     else { state.rmbAiming = true; state.aiming = true; }
   }
@@ -6815,6 +7039,7 @@ window.addEventListener('mousedown', (e) => {
 
 window.addEventListener('mouseup', (e) => {
   if (e.button === 0) {
+    state.lmbHeld = false;
     if (state.embedFallback && state.draggingLook) {
       state.draggingLook = false;
       if (state.weapon !== 'bow' && Math.hypot(e.clientX - state.lastDragX, e.clientY - state.lastDragY) < 4) fireWeapon(1.0);
@@ -6996,6 +7221,11 @@ function getWalkableSurfaceHeight(x, z, currentY) {
     const th = sampleHuntingTowerWalkH(x, z, currentY, tw.x, tw.y, tw.z, tw.rotY || 0, tw.deckH || TOWER_DECK_H);
     if (th > highest) highest = th;
   }
+  // 1B. Permanent Camp Heavy Machine-Gun Fort Tower
+  if (landmarkMgTower) {
+    const mgh = sampleHuntingTowerWalkH(x, z, currentY, landmarkMgTower.x, landmarkMgTower.y, landmarkMgTower.z, landmarkMgTower.rotY, landmarkMgTower.deckH);
+    if (mgh > highest) highest = mgh;
+  }
 
   // 2. All 4 World Canopy Treehouses (Octagonal Decks & Walkable Ramps)
   for (let i = 0; i < treehousesList.length; i++) {
@@ -7044,7 +7274,7 @@ function getWalkableSurfaceHeight(x, z, currentY) {
       if (thH > highest) highest = thH;
       continue;
     }
-    if (b.type === 'hunting_tower') {
+    if (b.type === 'hunting_tower' || b.type === 'mg_tower') {
       const twH = sampleHuntingTowerWalkH(x, z, currentY, b.x, b.y, b.z, rot, 5.1);
       if (twH > highest) highest = twH;
       continue;
@@ -7246,6 +7476,20 @@ function renderRadar(elapsed) {
     ctx.closePath(); ctx.fill();
   });
 
+  // Permanent Camp Heavy Machine-Gun Fort Tower (crimson-gold star blip on radar!)
+  if (landmarkMgTower) {
+    const p = toRadar(landmarkMgTower.x, landmarkMgTower.z);
+    if (p.dist <= range + 20) {
+      let rx = p.x, ry = p.y;
+      const rd = Math.hypot(rx - cx, ry - cy);
+      if (rd > cx - 10) { rx = cx + ((rx - cx) / rd) * (cx - 10); ry = cy + ((ry - cy) / rd) * (cx - 10); }
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(rx, ry, 4.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  }
+
   // Rideable Ziplines (sky-blue lines), Off-Road ATVs (cyan squares) & Armed Traps (orange dots)
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
   ctx.lineWidth = 1.2;
@@ -7313,10 +7557,10 @@ function renderRadar(elapsed) {
 
   // Player-built cabins, lodges, treehouses, towers & campfires on radar
   for (const { data: b } of buildingsMap.values()) {
-    if (b.type !== 'cabin_hut' && b.type !== 'hunting_lodge' && b.type !== 'campfire' && b.type !== 'treehouse' && b.type !== 'hunting_tower') continue;
+    if (b.type !== 'cabin_hut' && b.type !== 'hunting_lodge' && b.type !== 'campfire' && b.type !== 'treehouse' && b.type !== 'hunting_tower' && b.type !== 'mg_tower') continue;
     const p = toRadar(b.x, b.z);
     if (p.dist > range) continue;
-    ctx.fillStyle = b.type === 'campfire' ? '#fb923c' : (b.type === 'treehouse' ? '#a3e635' : (b.type === 'hunting_tower' ? '#fbbf24' : '#fde68a'));
+    ctx.fillStyle = b.type === 'mg_tower' ? '#ef4444' : (b.type === 'campfire' ? '#fb923c' : (b.type === 'treehouse' ? '#a3e635' : (b.type === 'hunting_tower' ? '#fbbf24' : '#fde68a')));
     ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
   }
 
@@ -7752,7 +7996,45 @@ function animate() {
     }
 
     let horizSpeed = 0;
-    if (state.grappleTarget) {
+    if (state.inTurret) {
+      // === MOUNTED HEAVY MACHINE GUN TURRET (0ms RELOAD • INFINITE BELT!) ===
+      const t = state.inTurret;
+      if (t.id !== 'landmark_mg_tower' && !buildingsMap.has(t.id)) {
+        state.inTurret = null;
+        state.lmbHeld = false;
+      } else {
+        const deckY = t.y + (t.deckH || 5.1) + 0.16;
+        // Stand smoothly behind the spade grips opposite the gun barrel
+        const gx = t.x + Math.sin(state.yaw) * 0.92;
+        const gz = t.z + Math.cos(state.yaw) * 0.92;
+        state.pos.set(gx, deckY, gz);
+        state.vel.set(0, 0, 0);
+        state.onGround = true;
+        state.moveState = 'idle';
+
+        // Swivel the 3D mounted machine gun smoothly to track your aim!
+        const localYaw = state.yaw - (t.rotY || 0);
+        t.turret.yawPivot.rotation.y = dampAngle(t.turret.yawPivot.rotation.y, localYaw, 26, dt);
+        const clampedPitch = THREE.MathUtils.clamp(state.pitch, -0.78, 0.95);
+        t.turret.pitchPivot.rotation.x = damp(t.turret.pitchPivot.rotation.x, clampedPitch, 26, dt);
+
+        if (state.mgCooldown > 0) state.mgCooldown -= dt;
+        if (state.lmbHeld && !state.isTypingChat && (state.pointerLocked || state.embedFallback) && state.mgCooldown <= 0) {
+          fireMgTurretShot();
+        }
+        if (state.mgFlashTimer > 0) {
+          state.mgFlashTimer -= dt;
+          const f = Math.max(0, state.mgFlashTimer / 0.055);
+          t.turret.flashMat.opacity = f;
+          t.turret.flashMesh.scale.setScalar(0.8 + f * 1.3);
+          t.turret.flashMesh.rotation.z += dt * 32;
+          t.turret.pitchPivot.position.z = f * 0.08;
+        } else {
+          t.turret.flashMat.opacity = 0;
+          t.turret.pitchPivot.position.z = damp(t.turret.pitchPivot.position.z, 0, 20, dt);
+        }
+      }
+    } else if (state.grappleTarget) {
       // === ALPINE GRAPPLING HOOK REEL PHYSICS ===
       const toT = new THREE.Vector3().subVectors(state.grappleTarget, state.pos);
       const distG = toT.length();
@@ -8411,12 +8693,14 @@ function animate() {
     state.aimFactor = THREE.MathUtils.lerp(state.aimFactor, aimTarget, Math.min(1, dt * 11));
 
     const def = WEAPONS[state.weapon];
-    const targetFov = state.cameraMode === 'fp'
-      ? THREE.MathUtils.lerp(72, def.scopeFov || 50, state.aimFactor)
-      : THREE.MathUtils.lerp(72, 44, state.aimFactor);
+    const targetFov = state.inTurret
+      ? THREE.MathUtils.lerp(72, 42, state.aimFactor)
+      : (state.cameraMode === 'fp'
+        ? THREE.MathUtils.lerp(72, def.scopeFov || 50, state.aimFactor)
+        : THREE.MathUtils.lerp(72, 44, state.aimFactor));
     if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
 
-    const showScope = state.cameraMode === 'fp' && (state.weapon === 'rifle' || state.weapon === 'sniper') && state.aimFactor > 0.72;
+    const showScope = !state.inTurret && state.cameraMode === 'fp' && (state.weapon === 'rifle' || state.weapon === 'sniper') && state.aimFactor > 0.72;
     scopeOverlay.classList.toggle('hidden', !showScope);
     crosshairEl.classList.toggle('hidden', showScope);
     crosshairEl.classList.toggle('moving', horizSpeed > 2.5 || !state.onGround);
@@ -8438,7 +8722,8 @@ function animate() {
 
     // Universal Context Interact Prompt (Balloon / Horse / Glider / ATV / Boat / Zipline / Chest / Skeet / Campfire / Supply Drop)
     let interactText = '';
-    if (state.inBalloon) interactText = `🎈 ALTITUDE ${Math.round(hotAirBalloon.y - T.getHeight(hotAirBalloon.x, hotAirBalloon.z))}m • Hold [Space] Burner • [C] Descend • [E] Jump Out`;
+    if (state.inTurret) interactText = '🔫 HEAVY MACHINE GUN TURRET • HOLD [LMB] 0ms RELOAD INFINITE FIRE! • [L-SHIFT] Zoom • [E] Dismount';
+    else if (state.inBalloon) interactText = `🎈 ALTITUDE ${Math.round(hotAirBalloon.y - T.getHeight(hotAirBalloon.x, hotAirBalloon.z))}m • Hold [Space] Burner • [C] Descend • [E] Jump Out`;
     else if (state.ridingHorseIdx >= 0) interactText = `🐴 RIDING ${wildHorses[state.ridingHorseIdx].name.toUpperCase()} • [WASD] Gallop • [Space] Jump • [E] Dismount`;
     else if (state.gliding) interactText = '🪂 HANG GLIDING • Steer with Mouse • [Space] Fold Glider';
     else if (state.zipline) interactText = '⚡ Press [E] to Drop Off Zipline';
@@ -8446,6 +8731,7 @@ function animate() {
     else if (state.drivingAtvId) interactText = `🏍 ${Math.round(Math.abs(state.atvSpeed) * 2.2)} MPH • [WASD] Drive • Hit Yellow Ramps or Start Race! • [E] Dismount`;
     else {
       const nearShop = Math.hypot(state.pos.x - TRADING_POST.x, state.pos.z - TRADING_POST.z) <= 4.6;
+      const nearTurret = findNearbyMgTurret();
       const nearBalloon = Math.hypot(state.pos.x - hotAirBalloon.x, state.pos.z - hotAirBalloon.z) <= 4.2 && Math.abs(state.pos.y - hotAirBalloon.y) <= 3.5;
       const nearHorse = wildHorses.find(h => Math.hypot(state.pos.x - h.x, state.pos.z - h.z) <= 4.4);
       const nearAtv = findNearbyAtv(5.4);
@@ -8457,7 +8743,8 @@ function animate() {
       const nearCrate = !!(supplyCrateData && supplyCrateData.landed && Math.hypot(state.pos.x - supplyCrateData.x, state.pos.z - supplyCrateData.z) <= 6.2);
       const cf = worldObjects.campfire;
       const nearFire = Math.hypot(state.pos.x - cf.x, state.pos.z - cf.z) <= 4.8 || Math.hypot(state.pos.x - cabinInfo.x, state.pos.z - cabinInfo.z) <= 5.2;
-      if (nearShop) interactText = '🏕 Press [E] or [O] to Open Outfitter Trading Post Shop!';
+      if (nearTurret) interactText = '🔫 Press [E] to Mount Heavy Machine Gun! (0ms Reload • Infinite Belt)';
+      else if (nearShop) interactText = '🏕 Press [E] or [O] to Open Outfitter Trading Post Shop!';
       else if (nearBalloon) interactText = '🎈 Press [E] to Board Hot Air Balloon!';
       else if (nearHorse) interactText = `🐴 Press [E] to Mount ${nearHorse.name}!`;
       else if (nearAtv) interactText = `🏍 Press [E] to Drive ${nearAtv.data.name}`;
@@ -8515,7 +8802,7 @@ function animate() {
       camera.rotation.order = 'YXZ';
       camera.rotation.y = effectiveYaw; camera.rotation.x = effectivePitch; camera.rotation.z = 0;
 
-      fpWeaponHolder.visible = !showScope && !state.zipline && !state.gliding;
+      fpWeaponHolder.visible = !showScope && !state.zipline && !state.gliding && !state.inTurret;
       if (localAvatar) localAvatar.visible = false;
       const hipPos = state.weapon === 'bow' || state.weapon === 'fishing_rod' ? tmpVec.set(0.24, -0.14, -0.44) : tmpVec.set(0.24, -0.22, -0.44);
       const adsPos = state.weapon === 'bow' ? tmpDir.set(0.11, -0.07, -0.36) : tmpDir.set(0.0, -0.072, -0.28);
