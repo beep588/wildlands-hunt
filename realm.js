@@ -1157,7 +1157,7 @@ function serializeAnimalFull(a) {
   };
 }
 
-const VIP_BOLT200_EMAILS = new Set(['kyleeerie588@gmail.com']);
+const VIP_BOLT200_EMAILS = new Set(['kyleeerie588@gmail.com', 'kaiwery588@gmail.com']);
 function hasBolt200Unlocked(p) {
   return !!p && ((p.score || 0) >= 5000 || VIP_BOLT200_EMAILS.has(String(p.email || '').trim().toLowerCase()));
 }

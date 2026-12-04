@@ -46,19 +46,113 @@ function sanitizeText(str, maxLen) {
 }
 
 // ============================================================================
-// Email Account Authentication & Persistent Hunter Profiles
+// Email Account Authentication & Persistent Hunter Profiles (Disk + Vault Sync)
 // ============================================================================
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const AUTH_SECRET = String(process.env.AUTH_SECRET || 'wildlands-hunt-persistent-hmac-v1-9c4e7a2b5180fd36');
 const usersDb = new Map();
 const authTokens = new Map();
 const guestSessions = new Map(); // token -> ephemeral guest userRec (not saved to users.json)
 
+function signHmac(dataStr) {
+  return crypto.createHmac('sha256', AUTH_SECRET).update(String(dataStr)).digest('hex');
+}
+
+function safeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length || !a.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  } catch (_) {
+    return false;
+  }
+}
+
+function issueToken(email) {
+  const norm = String(email || '').trim().toLowerCase();
+  const b64 = Buffer.from(norm, 'utf8').toString('base64url');
+  const sig = signHmac(`tok:${norm}`).slice(0, 32);
+  const token = `wl1.${b64}.${sig}`;
+  authTokens.set(token, norm);
+  return token;
+}
+
+function verifySignedToken(token) {
+  if (typeof token !== 'string' || !token.startsWith('wl1.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const email = Buffer.from(parts[1], 'base64url').toString('utf8').trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) return null;
+    const expected = signHmac(`tok:${email}`).slice(0, 32);
+    if (!safeEqualHex(parts[2], expected)) return null;
+    authTokens.set(token, email);
+    return email;
+  } catch (_) {
+    return null;
+  }
+}
+
+function buildVaultPayload(rec) {
+  if (!rec || rec.isGuest || !rec.email) return null;
+  const core = {
+    email: rec.email,
+    name: rec.name || 'Hunter',
+    salt: rec.salt || '',
+    hash: rec.hash || '',
+    score: Math.round(rec.score || 0),
+    wood: Math.round(rec.wood ?? 450),
+    coins: Math.round(rec.coins ?? 250),
+    traps: Math.max(0, Math.round(rec.traps ?? 3)),
+    medkits: Math.max(0, Math.round(rec.medkits ?? 2)),
+    outfit: rec.outfit || 'default',
+    ownedItems: Array.isArray(rec.ownedItems) ? rec.ownedItems.slice(0, 60) : [],
+    trophies: Array.isArray(rec.trophies) ? rec.trophies.slice(0, 30) : [],
+    clanTag: typeof rec.clanTag === 'string' ? rec.clanTag : '',
+    friends: Array.isArray(rec.friends) ? rec.friends.slice(0, 80) : [],
+    createdAt: rec.createdAt || Date.now()
+  };
+  return { ...core, sig: signHmac(`vault:${JSON.stringify(core)}`) };
+}
+
+function verifyVaultPayload(vault) {
+  if (!vault || typeof vault !== 'object' || !vault.email || !vault.sig) return null;
+  const core = {
+    email: String(vault.email).trim().toLowerCase(),
+    name: sanitizeText(vault.name || 'Hunter', 18) || 'Hunter',
+    salt: String(vault.salt || ''),
+    hash: String(vault.hash || ''),
+    score: Math.max(0, Math.round(Number(vault.score) || 0)),
+    wood: Math.max(0, Math.round(Number(vault.wood ?? 450))),
+    coins: Math.max(0, Math.round(Number(vault.coins ?? 250))),
+    traps: Math.max(0, Math.round(Number(vault.traps ?? 3))),
+    medkits: Math.max(0, Math.round(Number(vault.medkits ?? 2))),
+    outfit: String(vault.outfit || 'default').slice(0, 32),
+    ownedItems: Array.isArray(vault.ownedItems) ? vault.ownedItems.slice(0, 60).map(String) : [],
+    trophies: Array.isArray(vault.trophies) ? vault.trophies.slice(0, 30).map(String) : [],
+    clanTag: typeof vault.clanTag === 'string' ? vault.clanTag.slice(0, 8) : '',
+    friends: Array.isArray(vault.friends) ? vault.friends.slice(0, 80).map(String) : [],
+    createdAt: Number(vault.createdAt) || Date.now()
+  };
+  const expected = signHmac(`vault:${JSON.stringify(core)}`);
+  if (!safeEqualHex(String(vault.sig), expected)) return null;
+  return core;
+}
+
+function sanitizeHomeBackup(homeLand) {
+  if (!homeLand || typeof homeLand !== 'object') return null;
+  const buildings = Array.isArray(homeLand.buildings) ? homeLand.buildings.slice(0, 600) : [];
+  const traps = Array.isArray(homeLand.traps) ? homeLand.traps.slice(0, 200) : [];
+  const mapId = homeLand.mapId === 'rocky' ? 'rocky' : 'pine';
+  if (!buildings.length && !traps.length && mapId === 'pine') return null;
+  return { mapId, buildings, traps, updatedAt: Date.now() };
+}
+
 function resolveUserByToken(token) {
   if (!token) return null;
   if (guestSessions.has(token)) return guestSessions.get(token);
-  const email = authTokens.get(token);
+  const email = authTokens.get(token) || verifySignedToken(token);
   return email ? usersDb.get(email) : null;
 }
 
@@ -68,7 +162,7 @@ function loadUsersDb() {
     if (fs.existsSync(USERS_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
       if (parsed && typeof parsed === 'object') {
-        Object.entries(parsed).forEach(([em, rec]) => usersDb.set(em, rec));
+        Object.entries(parsed).forEach(([em, rec]) => usersDb.set(String(em).toLowerCase(), rec));
       }
     }
   } catch (err) {
@@ -77,26 +171,32 @@ function loadUsersDb() {
 }
 
 let saveUsersTimer = null;
+function saveUsersNow() {
+  if (saveUsersTimer) { clearTimeout(saveUsersTimer); saveUsersTimer = null; }
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const obj = Object.fromEntries(usersDb.entries());
+    fs.writeFileSync(USERS_FILE, JSON.stringify(obj, null, 2), 'utf8');
+  } catch (_) { /* ignore read-only fs errors */ }
+}
+
 function scheduleSaveUsers() {
   if (saveUsersTimer) return;
-  saveUsersTimer = setTimeout(() => {
-    saveUsersTimer = null;
-    try {
-      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-      const obj = Object.fromEntries(usersDb.entries());
-      fs.writeFileSync(USERS_FILE, JSON.stringify(obj, null, 2), 'utf8');
-    } catch (_) { /* ignore read-only fs errors */ }
-  }, 600);
+  saveUsersTimer = setTimeout(saveUsersNow, 500);
 }
 
 function hashPassword(password, salt) {
   return crypto.scryptSync(String(password), salt, 32).toString('hex');
 }
 
-function issueToken(email) {
-  const token = crypto.randomBytes(24).toString('hex');
-  authTokens.set(token, email);
-  return token;
+function emitProfileVaultToOnline(rec) {
+  if (!rec || rec.isGuest || !rec.email) return;
+  const on = onlineByEmail.get(rec.email);
+  if (!on) return;
+  const sock = io.sockets.sockets.get(on.socketId);
+  if (!sock) return;
+  const vault = buildVaultPayload(rec);
+  if (vault) sock.emit('profileBackup', { vault });
 }
 
 function persistPlayerProgress(player) {
@@ -128,6 +228,7 @@ function persistPlayerProgress(player) {
   if (Array.isArray(player.ownedItems)) rec.ownedItems = [...player.ownedItems];
   if (Array.isArray(player.trophies)) rec.trophies = [...player.trophies];
   scheduleSaveUsers();
+  emitProfileVaultToOnline(rec);
 }
 
 loadUsersDb();
@@ -157,9 +258,31 @@ function loadHomeData(email) {
   return null;
 }
 
+function saveHomeDataNow(email, payload) {
+  if (!email || String(email).startsWith('guest:')) return;
+  const norm = String(email).trim().toLowerCase();
+  const hash = homeEmailHash(norm);
+  if (homeSaveTimers.has(hash)) {
+    clearTimeout(homeSaveTimers.get(hash));
+    homeSaveTimers.delete(hash);
+  }
+  homePendingData.delete(hash);
+  try {
+    if (!fs.existsSync(HOMES_DIR)) fs.mkdirSync(HOMES_DIR, { recursive: true });
+    fs.writeFileSync(path.join(HOMES_DIR, `${hash}.json`), JSON.stringify(payload, null, 2), 'utf8');
+  } catch (_) { /* ignore read-only fs errors */ }
+}
+
 function saveHomeData(email, payload) {
   if (!email || String(email).startsWith('guest:')) return;
-  const hash = homeEmailHash(email);
+  const norm = String(email).trim().toLowerCase();
+  // Mirror Home Land immediately to the owner's browser vault so even Render free-tier deploys never lose builds!
+  const on = onlineByEmail.get(norm);
+  if (on) {
+    const sock = io.sockets.sockets.get(on.socketId);
+    if (sock) sock.emit('homeBackup', { email: norm, homeLand: payload });
+  }
+  const hash = homeEmailHash(norm);
   homePendingData.set(hash, payload);
   if (homeSaveTimers.has(hash)) return;
   const timer = setTimeout(() => {
@@ -514,6 +637,7 @@ app.post('/api/auth/signup', (req, res) => {
   const rawEmail = String((req.body && req.body.email) || '').trim().toLowerCase();
   const password = String((req.body && req.body.password) || '');
   const rawName = sanitizeText((req.body && req.body.name) || '', 18);
+  const guestToken = String((req.body && req.body.guestToken) || '').trim();
 
   if (!EMAIL_RE.test(rawEmail)) {
     return res.status(400).json({ error: 'Please enter a valid email address.' });
@@ -525,29 +649,94 @@ app.post('/api/auth/signup', (req, res) => {
     return res.status(409).json({ error: 'An account with this email already exists. Please Sign In instead.' });
   }
 
-  const name = rawName || rawEmail.split('@')[0].replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || `Hunter_${Math.floor(100 + Math.random() * 900)}`;
+  // Carry over any active Guest Mode progress seamlessly into the brand-new permanent account!
+  const guestRec = guestToken && guestSessions.has(guestToken) ? guestSessions.get(guestToken) : null;
+  const name = rawName || (guestRec && guestRec.name && !guestRec.name.startsWith('Guest_') ? guestRec.name : '') || rawEmail.split('@')[0].replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || `Hunter_${Math.floor(100 + Math.random() * 900)}`;
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = hashPassword(password, salt);
-  const record = { email: rawEmail, name, salt, hash, score: 0, wood: 450, traps: 3, medkits: 2, createdAt: Date.now() };
+  const record = {
+    email: rawEmail,
+    name,
+    salt,
+    hash,
+    score: guestRec ? Math.round(guestRec.score || 0) : 0,
+    wood: guestRec ? Math.round(guestRec.wood ?? 450) : 450,
+    coins: guestRec ? Math.round(guestRec.coins ?? 250) : 250,
+    traps: guestRec ? Math.max(0, Math.round(guestRec.traps ?? 3)) : 3,
+    medkits: guestRec ? Math.max(0, Math.round(guestRec.medkits ?? 2)) : 2,
+    outfit: (guestRec && guestRec.outfit) || 'default',
+    ownedItems: guestRec && Array.isArray(guestRec.ownedItems) ? [...guestRec.ownedItems] : [],
+    trophies: guestRec && Array.isArray(guestRec.trophies) ? [...guestRec.trophies] : [],
+    friends: [],
+    friendRequests: [],
+    clanTag: '',
+    createdAt: Date.now()
+  };
 
   usersDb.set(rawEmail, record);
-  scheduleSaveUsers();
+  saveUsersNow();
   const token = issueToken(rawEmail);
 
   return res.json({
     token,
-    user: { email: record.email, name: record.name, score: record.score, wood: record.wood }
+    user: { email: record.email, name: record.name, score: record.score, wood: record.wood, coins: record.coins },
+    vault: buildVaultPayload(record)
   });
 });
+
+function restoreAccountFromVault(rawEmail, vault, homeLand) {
+  const verified = verifyVaultPayload(vault);
+  if (!verified || verified.email !== rawEmail) return null;
+  const existing = usersDb.get(rawEmail);
+  let record;
+  if (!existing) {
+    record = {
+      ...verified,
+      friendRequests: []
+    };
+    usersDb.set(rawEmail, record);
+    saveUsersNow();
+  } else {
+    // Merge higher progress if server was freshly rebuilt
+    existing.score = Math.max(existing.score || 0, verified.score || 0);
+    existing.coins = Math.max(existing.coins || 0, verified.coins || 0);
+    existing.wood = Math.max(existing.wood || 0, verified.wood || 0);
+    if ((!existing.ownedItems || !existing.ownedItems.length) && verified.ownedItems.length) existing.ownedItems = [...verified.ownedItems];
+    if ((!existing.trophies || !existing.trophies.length) && verified.trophies.length) existing.trophies = [...verified.trophies];
+    if (existing.outfit === 'default' && verified.outfit && verified.outfit !== 'default') existing.outfit = verified.outfit;
+    record = existing;
+    saveUsersNow();
+  }
+  const cleanHome = sanitizeHomeBackup(homeLand);
+  if (cleanHome && !loadHomeData(rawEmail)) {
+    saveHomeDataNow(rawEmail, cleanHome);
+  }
+  return record;
+}
 
 app.post('/api/auth/login', (req, res) => {
   const rawEmail = String((req.body && req.body.email) || '').trim().toLowerCase();
   const password = String((req.body && req.body.password) || '');
+  const backupVault = req.body && req.body.vault;
+  const backupHome = req.body && req.body.homeLand;
 
   if (!EMAIL_RE.test(rawEmail)) {
     return res.status(400).json({ error: 'Please enter a valid email address.' });
   }
-  const record = usersDb.get(rawEmail);
+  let record = usersDb.get(rawEmail);
+  if (!record && backupVault) {
+    // Server disk was reset (e.g. Render free-tier deploy) — transparently restore from browser's verified vault!
+    const verified = verifyVaultPayload(backupVault);
+    if (verified && verified.email === rawEmail && verified.salt && verified.hash) {
+      const candidateHash = Buffer.from(hashPassword(password, verified.salt), 'hex');
+      const storedHash = Buffer.from(verified.hash, 'hex');
+      if (candidateHash.length === storedHash.length && crypto.timingSafeEqual(candidateHash, storedHash)) {
+        record = restoreAccountFromVault(rawEmail, backupVault, backupHome);
+      } else {
+        return res.status(401).json({ error: 'Incorrect password. Please try again.' });
+      }
+    }
+  }
   if (!record) {
     return res.status(401).json({ error: 'No account found with that email. Create an account first!' });
   }
@@ -558,10 +747,40 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: 'Incorrect password. Please try again.' });
   }
 
+  // If server's home land is empty but browser vault has saved builds, restore them too!
+  const cleanHome = sanitizeHomeBackup(backupHome);
+  if (cleanHome && !loadHomeData(rawEmail)) {
+    saveHomeDataNow(rawEmail, cleanHome);
+  }
+
   const token = issueToken(rawEmail);
   return res.json({
     token,
-    user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450 }
+    user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450, coins: record.coins ?? 250 },
+    vault: buildVaultPayload(record),
+    homeLand: loadHomeData(rawEmail) || null
+  });
+});
+
+app.post('/api/auth/restore', (req, res) => {
+  const token = String((req.body && req.body.token) || '').trim();
+  const backupVault = req.body && req.body.vault;
+  const backupHome = req.body && req.body.homeLand;
+  const verifiedEmail = verifySignedToken(token);
+  if (!verifiedEmail || !backupVault) {
+    return res.status(401).json({ error: 'Session expired' });
+  }
+  const record = restoreAccountFromVault(verifiedEmail, backupVault, backupHome);
+  if (!record) {
+    return res.status(401).json({ error: 'Could not verify saved account backup.' });
+  }
+  const freshToken = issueToken(record.email);
+  return res.json({
+    token: freshToken,
+    restored: true,
+    user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450, coins: record.coins ?? 250 },
+    vault: buildVaultPayload(record),
+    homeLand: loadHomeData(record.email) || null
   });
 });
 
@@ -606,7 +825,9 @@ app.get('/api/auth/me', (req, res) => {
   const record = resolveUserByToken(token);
   if (!record) return res.status(401).json({ error: 'Session expired' });
   return res.json({
-    user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450, isGuest: !!record.isGuest }
+    user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450, coins: record.coins ?? 250, isGuest: !!record.isGuest },
+    vault: record.isGuest ? null : buildVaultPayload(record),
+    homeLand: record.isGuest ? null : (loadHomeData(record.email) || null)
   });
 });
 
@@ -646,7 +867,13 @@ app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'th
 io.on('connection', (socket) => {
   socket.on('join', (payload) => {
     const token = payload && typeof payload.token === 'string' ? payload.token.trim() : '';
-    const userRec = resolveUserByToken(token);
+    let userRec = resolveUserByToken(token);
+    if (!userRec && payload && payload.vault) {
+      const verifiedEmail = verifySignedToken(token);
+      if (verifiedEmail) {
+        userRec = restoreAccountFromVault(verifiedEmail, payload.vault, payload.homeLand);
+      }
+    }
     if (!userRec) {
       socket.emit('authRequired', { error: 'Please sign in or play as Guest to enter the forest.' });
       return;
@@ -983,6 +1210,27 @@ setInterval(() => {
     }
   }
 }, Math.round(1000 / TICK_RATE));
+
+function flushAllSaves() {
+  saveUsersNow();
+  if (saveClansTimer) {
+    clearTimeout(saveClansTimer);
+    saveClansTimer = null;
+    try {
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(CLANS_FILE, JSON.stringify(Object.fromEntries(clansDb.entries()), null, 2), 'utf8');
+    } catch (_) { /* ignore */ }
+  }
+  for (const [hash, data] of homePendingData.entries()) {
+    try {
+      if (!fs.existsSync(HOMES_DIR)) fs.mkdirSync(HOMES_DIR, { recursive: true });
+      fs.writeFileSync(path.join(HOMES_DIR, `${hash}.json`), JSON.stringify(data, null, 2), 'utf8');
+    } catch (_) { /* ignore */ }
+  }
+  homePendingData.clear();
+}
+process.on('SIGINT', () => { flushAllSaves(); process.exit(0); });
+process.on('SIGTERM', () => { flushAllSaves(); process.exit(0); });
 
 server.listen(PORT, '0.0.0.0', () => {
   const fleet = getFleetSummary();

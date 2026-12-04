@@ -6739,6 +6739,13 @@ socket.on('authRequired', (evt) => {
   hudEl.classList.add('hidden');
 });
 
+socket.on('profileBackup', (evt) => {
+  if (evt && evt.vault) saveAccountVault(evt.vault, null);
+});
+socket.on('homeBackup', (evt) => {
+  if (evt && evt.email && evt.homeLand) saveHomeVault(evt.email, evt.homeLand);
+});
+
 socket.on('playerJoined', upsertRemotePlayer);
 socket.on('playerLeft', ({ id }) => {
   const rp = remotePlayers.get(id);
@@ -8164,11 +8171,46 @@ function blowDeerCall() {
 }
 
 // ============================================================================
-// Email Account Authentication + Input Listeners
+// Email Account Authentication + Persistent Local Vault Backup & Auto-Restore
 // ============================================================================
 let authMode = 'signup'; // 'signup' | 'login'
 let authToken = localStorage.getItem('wildlands_token') || '';
+let pendingGuestToken = '';
 let authUser = null;
+
+function saveAccountVault(vault, homeLand) {
+  try {
+    if (vault && vault.email) {
+      const em = String(vault.email).trim().toLowerCase();
+      localStorage.setItem('wildlands_vault_' + em, JSON.stringify(vault));
+      localStorage.setItem('wildlands_last_email', em);
+      if (homeLand) localStorage.setItem('wildlands_home_' + em, JSON.stringify(homeLand));
+    }
+  } catch (_) { /* ignore storage quota errors */ }
+}
+
+function saveHomeVault(email, homeLand) {
+  try {
+    if (!email || !homeLand) return;
+    const em = String(email).trim().toLowerCase();
+    localStorage.setItem('wildlands_home_' + em, JSON.stringify(homeLand));
+  } catch (_) { /* ignore storage quota errors */ }
+}
+
+function loadAccountVault(email) {
+  try {
+    const em = String(email || localStorage.getItem('wildlands_last_email') || '').trim().toLowerCase();
+    if (!em) return { vault: null, homeLand: null };
+    const rawV = localStorage.getItem('wildlands_vault_' + em);
+    const rawH = localStorage.getItem('wildlands_home_' + em);
+    return {
+      vault: rawV ? JSON.parse(rawV) : null,
+      homeLand: rawH ? JSON.parse(rawH) : null
+    };
+  } catch (_) {
+    return { vault: null, homeLand: null };
+  }
+}
 
 function showAuthError(msg) {
   if (!msg) { authErrorEl.classList.add('hidden'); authErrorEl.textContent = ''; return; }
@@ -8188,7 +8230,7 @@ function setAuthMode(mode) {
 function applySignedInUI(user) {
   authUser = user;
   signedInNameEl.textContent = user.name;
-  signedInEmailEl.textContent = user.isGuest ? 'Guest Mode • Progress not saved' : user.email;
+  signedInEmailEl.textContent = user.isGuest ? 'Guest Mode • Sign Up to save progress' : user.email;
   if (signoutBtn) signoutBtn.textContent = user.isGuest ? 'Sign Up / Sign In' : 'Sign Out';
   signedInBar.classList.remove('hidden');
   authSection.classList.add('hidden');
@@ -8202,6 +8244,9 @@ function applySignedInUI(user) {
 }
 
 function clearSavedAuth() {
+  if (authUser && authUser.isGuest && authToken) {
+    pendingGuestToken = authToken;
+  }
   authToken = '';
   authUser = null;
   localStorage.removeItem('wildlands_token');
@@ -8215,8 +8260,9 @@ tabSignup.addEventListener('click', () => setAuthMode('signup'));
 tabLogin.addEventListener('click', () => setAuthMode('login'));
 
 signoutBtn.addEventListener('click', () => {
+  const wasGuest = !!(authUser && authUser.isGuest);
   clearSavedAuth();
-  if (state.joined) {
+  if (state.joined && !wasGuest) {
     window.location.reload();
   }
 });
@@ -8232,18 +8278,24 @@ authForm.addEventListener('submit', async (e) => {
   authSubmitBtn.disabled = true;
   try {
     const endpoint = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+    const cached = authMode === 'login' ? loadAccountVault(email) : { vault: null, homeLand: null };
+    const payload = authMode === 'signup'
+      ? { email, password, name, guestToken: pendingGuestToken || '' }
+      : { email, password, vault: cached.vault, homeLand: cached.homeLand };
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, name })
+      body: JSON.stringify(payload)
     });
     const data = await resp.json();
     if (!resp.ok) {
       showAuthError(data.error || 'Authentication failed.');
       return;
     }
+    pendingGuestToken = '';
     authToken = data.token;
     localStorage.setItem('wildlands_token', authToken);
+    if (data.vault) saveAccountVault(data.vault, data.homeLand || null);
     applySignedInUI(data.user);
     // Let the player choose between Public Hunting Day Competition and My Home Hunting Land!
   } catch (_) {
@@ -8282,12 +8334,24 @@ if (guestPlayBtn) {
   });
 }
 
+function buildJoinPayload(mode, serverId) {
+  const isGuest = !!(authUser && authUser.isGuest);
+  const cached = !isGuest ? loadAccountVault(authUser && authUser.email) : { vault: null, homeLand: null };
+  return {
+    token: authToken,
+    mode,
+    serverId: serverId || '',
+    vault: cached.vault,
+    homeLand: cached.homeLand
+  };
+}
+
 if (enterPublicBtn) {
   enterPublicBtn.addEventListener('click', () => {
     sound.init();
     if (!authToken) { clearSavedAuth(); return; }
     if (!state.joined) {
-      socket.emit('join', { token: authToken, mode: 'public', serverId: state.selectedServerId || '' });
+      socket.emit('join', buildJoinPayload('public', state.selectedServerId || ''));
     } else if (state.currentServer && state.currentServer.mode === 'home') {
       menuOverlay.classList.add('hidden');
       socket.emit('switchServer', { mode: 'public', serverId: state.selectedServerId || '' });
@@ -8303,7 +8367,7 @@ if (enterHomeBtn) {
     sound.init();
     if (!authToken) { clearSavedAuth(); return; }
     if (!state.joined) {
-      socket.emit('join', { token: authToken, mode: 'home' });
+      socket.emit('join', buildJoinPayload('home', ''));
     } else if (!state.currentServer || state.currentServer.mode !== 'home') {
       menuOverlay.classList.add('hidden');
       socket.emit('switchServer', { mode: 'home' });
@@ -8314,18 +8378,53 @@ if (enterHomeBtn) {
   });
 }
 
-// Auto-restore saved email session on load
-if (authToken) {
-  fetch('/api/auth/me', { headers: { Authorization: `Bearer ${authToken}` } })
-    .then(r => (r.ok ? r.json() : Promise.reject()))
-    .then(data => { if (data && data.user) applySignedInUI(data.user); })
-    .catch(() => clearSavedAuth());
-}
+// Auto-restore saved email session on load (and seamlessly recover from browser vault if server restarted!)
+(async function restoreSavedSession() {
+  const lastEmail = localStorage.getItem('wildlands_last_email') || '';
+  if (lastEmail && authEmailInput && !authEmailInput.value) {
+    authEmailInput.value = lastEmail;
+    setAuthMode('login');
+  }
+  if (!authToken) return;
+  try {
+    const r = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${authToken}` } });
+    if (r.ok) {
+      const data = await r.json();
+      if (data && data.user) {
+        if (data.vault) saveAccountVault(data.vault, data.homeLand || null);
+        applySignedInUI(data.user);
+        return;
+      }
+    }
+    // Server disk was reset (e.g. cloud redeploy) — restore automatically from verified browser vault!
+    const cached = loadAccountVault(lastEmail);
+    if (cached.vault && !authToken.startsWith('guest_')) {
+      const rr = await fetch('/api/auth/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: authToken, vault: cached.vault, homeLand: cached.homeLand })
+      });
+      if (rr.ok) {
+        const rdata = await rr.json();
+        if (rdata && rdata.token && rdata.user) {
+          authToken = rdata.token;
+          localStorage.setItem('wildlands_token', authToken);
+          if (rdata.vault) saveAccountVault(rdata.vault, rdata.homeLand || cached.homeLand || null);
+          applySignedInUI(rdata.user);
+          return;
+        }
+      }
+    }
+    clearSavedAuth();
+  } catch (_) {
+    clearSavedAuth();
+  }
+})();
 
 playBtn.addEventListener('click', () => {
   sound.init();
   if (!authToken) { clearSavedAuth(); return; }
-  if (!state.joined) socket.emit('join', { token: authToken, serverId: state.selectedServerId || '' });
+  if (!state.joined) socket.emit('join', buildJoinPayload('public', state.selectedServerId || ''));
   else { menuOverlay.classList.add('hidden'); tryLockPointer(); }
 });
 camFpBtn.addEventListener('click', () => setCameraMode('fp'));
