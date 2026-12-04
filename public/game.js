@@ -1420,20 +1420,33 @@ function populateMgTower(g, deckH, add, mats, isGhost = false) {
     pitchPivot.add(link);
   }
 
-  // Twin rear spade grips + iron ring anti-aircraft sight
+  // Twin rear spade grips + long-range tactical 8x sniper scope mounted on top rail!
   [-0.1, 0.1].forEach(gx => {
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 7), steelMat);
     grip.position.set(gx, -0.04, 0.42);
     pitchPivot.add(grip);
   });
-  const sightRing = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.008, 8, 16), brassMat);
-  sightRing.position.set(0, 0.24, -0.34);
+  const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.56, 12), steelMat);
+  scopeTube.rotation.x = Math.PI / 2;
+  scopeTube.position.set(0, 0.25, -0.14);
+  const scopeBell = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.036, 0.14, 12), brassMat);
+  scopeBell.rotation.x = Math.PI / 2;
+  scopeBell.position.set(0, 0.25, -0.46);
+  const scopeLens = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.02, 12), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+  scopeLens.rotation.x = Math.PI / 2;
+  scopeLens.position.set(0, 0.25, -0.53);
+  [-0.26, 0.02].forEach(mz => {
+    const mount = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.09, 0.045), brassMat);
+    mount.position.set(0, 0.2, mz);
+    pitchPivot.add(mount);
+  });
+  pitchPivot.add(scopeTube, scopeBell, scopeLens);
 
   const flashMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0, depthWrite: false });
   const flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), flashMat);
   flashMesh.position.set(0, 0.03, -1.78);
 
-  pitchPivot.add(cradle, topCover, jacket, innerBarrel, muzzleBrake, ammoBox, sightRing, flashMesh);
+  pitchPivot.add(cradle, topCover, jacket, innerBarrel, muzzleBrake, ammoBox, flashMesh);
   if (!isGhost) {
     pitchPivot.traverse(o => { if (o.isMesh && o !== flashMesh) { o.castShadow = true; o.receiveShadow = true; } });
   }
@@ -2465,7 +2478,7 @@ container.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const fog = new THREE.FogExp2(0x9ec0b5, 0.0028);
 scene.fog = fog;
-const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 920);
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 1600);
 scene.add(camera);
 // Single permanent reusable FX PointLight (explosions / ATV headlights) — zero dynamic shader recompiles!
 const dynamicFxLight = new THREE.PointLight(0xff9933, 0, 36, 1.5);
@@ -4253,6 +4266,7 @@ function spawnBolt200Volley(origin, baseDir, spreadRad = 0.085, isLocal = false)
       .multiplyScalar(spd);
     b.delay = (i / 200) * 0.34;
     b.life = 1.15 + Math.random() * 0.35;
+    b.noDrop = false;
     b.followLocal = isLocal;
     b.active = true;
   }
@@ -4283,9 +4297,10 @@ function spawnMgTracerBullet(origin, baseDir, ejectBrass = true) {
   boltPoolCursor = (boltPoolCursor + 1) % BOLT_POOL_MAX;
   b.startOrigin.copy(origin);
   b.pos.copy(origin);
-  b.vel.copy(_boltDir).multiplyScalar(235);
+  b.vel.copy(_boltDir).multiplyScalar(380);
   b.delay = 0;
-  b.life = 1.25;
+  b.life = 4.2;
+  b.noDrop = true;
   b.followLocal = false;
   b.active = true;
 
@@ -6810,16 +6825,16 @@ function fireWeapon(drawPower = 1.0) {
 function fireMgTurretShot() {
   const t = state.inTurret;
   if (!t || !t.turret) return;
-  state.mgCooldown = 0.066; // ~15 rounds/sec, 0ms reload time, infinite belt!
+  state.mgCooldown = 0.066; // ~15 rounds/sec, 0ms reload time, infinite belt & unlimited range!
   state.mgFlashTimer = 0.055;
-  state.recoilPitch += (Math.random() * 0.008 + 0.005);
-  state.cameraShake = Math.max(state.cameraShake, 0.12);
+  state.recoilPitch += state.aiming ? 0.0018 : (Math.random() * 0.006 + 0.004);
+  state.cameraShake = Math.max(state.cameraShake, state.aiming ? 0.04 : 0.11);
   sound.playMgShot(0);
 
   const muzzleWorld = new THREE.Vector3();
   t.turret.flashMesh.getWorldPosition(muzzleWorld);
-  const spread = state.aiming ? 0.008 : 0.018;
-  const r = castRayForShot((Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2, 300);
+  const spread = state.aiming ? 0.0 : 0.014;
+  const r = castRayForShot((Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2, 1600);
   spawnMgTracerBullet(muzzleWorld, r.dir, true);
   if (Math.random() < 0.35) spawnGunSmoke(muzzleWorld);
 
@@ -6998,8 +7013,8 @@ window.addEventListener('contextmenu', (e) => { if (state.joined) e.preventDefau
 window.addEventListener('mousemove', (e) => {
   if (!state.joined || state.isTypingChat) return;
   if (state.pointerLocked) {
-    const isScoped = state.aiming && state.cameraMode === 'fp' && (state.weapon === 'rifle' || state.weapon === 'sniper');
-    const zoomScale = isScoped ? (state.weapon === 'sniper' ? 0.18 : 0.34) : (state.aiming ? 0.65 : 1.0);
+    const isScoped = state.aiming && ((state.inTurret && state.aimFactor > 0.5) || (state.cameraMode === 'fp' && (state.weapon === 'rifle' || state.weapon === 'sniper')));
+    const zoomScale = isScoped ? (state.inTurret ? 0.16 : (state.weapon === 'sniper' ? 0.18 : 0.34)) : (state.aiming ? 0.65 : 1.0);
     const sens = 0.0021 * state.sensitivity * zoomScale;
     state.yaw -= e.movementX * sens;
     state.pitch = Math.max(-1.42, Math.min(1.42, state.pitch - e.movementY * sens));
@@ -7972,7 +7987,7 @@ function animate() {
       if (keys['KeyA']) inputRight -= 1;
     }
 
-    const canAimNow = !state.isTypingChat && state.weapon !== 'fishing_rod' && state.weapon !== 'hammer' && !state.drivingAtvId && !state.zipline;
+    const canAimNow = !state.isTypingChat && (!!state.inTurret || (state.weapon !== 'fishing_rod' && state.weapon !== 'hammer' && !state.drivingAtvId && !state.zipline));
     state.aiming = canAimNow && (!!keys['ShiftLeft'] || !!state.rmbAiming);
 
     const wantsMove = inputForward !== 0 || inputRight !== 0;
@@ -8694,13 +8709,13 @@ function animate() {
 
     const def = WEAPONS[state.weapon];
     const targetFov = state.inTurret
-      ? THREE.MathUtils.lerp(72, 42, state.aimFactor)
+      ? THREE.MathUtils.lerp(72, 9.5, state.aimFactor)
       : (state.cameraMode === 'fp'
         ? THREE.MathUtils.lerp(72, def.scopeFov || 50, state.aimFactor)
         : THREE.MathUtils.lerp(72, 44, state.aimFactor));
     if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
 
-    const showScope = !state.inTurret && state.cameraMode === 'fp' && (state.weapon === 'rifle' || state.weapon === 'sniper') && state.aimFactor > 0.72;
+    const showScope = (state.inTurret || (state.cameraMode === 'fp' && (state.weapon === 'rifle' || state.weapon === 'sniper'))) && state.aimFactor > 0.72;
     scopeOverlay.classList.toggle('hidden', !showScope);
     crosshairEl.classList.toggle('hidden', showScope);
     crosshairEl.classList.toggle('moving', horizSpeed > 2.5 || !state.onGround);
@@ -8711,18 +8726,20 @@ function animate() {
       state.rangeTimer = (state.rangeTimer || 0) - dt;
       if (state.rangeTimer <= 0) {
         state.rangeTimer = 0.12;
-        const rf = castRayForShot(0, 0, 320);
+        const rf = castRayForShot(0, 0, state.inTurret ? 1600 : 320);
         let tag = '';
         if (rf.hitPlayerId && remotePlayers.has(rf.hitPlayerId)) tag = ` • ⚔ ${remotePlayers.get(rf.hitPlayerId).name.toUpperCase()}`;
         else if (rf.hitOutlawId && outlawsMap.has(rf.hitOutlawId)) tag = ` • ☠ ${outlawsMap.get(rf.hitOutlawId).name.toUpperCase()}`;
         else if (rf.hitAnimalId && animalsMap.has(rf.hitAnimalId)) tag = ` • ${animalsMap.get(rf.hitAnimalId).species.toUpperCase()}`;
-        scopeRangeEl.textContent = `${def.zoomLabel.split('•')[0].trim()} • ${Math.round(rf.distance)}m${tag}`;
+        else if (typeof rf.hitMigIdx === 'number') tag = ' • 🦆 MIGRATION';
+        const prefix = state.inTurret ? 'MG OPTIC 8.0x • ∞ RANGE' : def.zoomLabel.split('•')[0].trim();
+        scopeRangeEl.textContent = `${prefix} • ${Math.round(rf.distance)}m${tag}`;
       }
     }
 
     // Universal Context Interact Prompt (Balloon / Horse / Glider / ATV / Boat / Zipline / Chest / Skeet / Campfire / Supply Drop)
     let interactText = '';
-    if (state.inTurret) interactText = '🔫 HEAVY MACHINE GUN TURRET • HOLD [LMB] 0ms RELOAD INFINITE FIRE! • [L-SHIFT] Zoom • [E] Dismount';
+    if (state.inTurret) interactText = '🔫 HEAVY MACHINE GUN • HOLD [LMB] 0ms RELOAD • [L-SHIFT / RMB] 8x Sniper Scope (∞ Range) • [E] Dismount';
     else if (state.inBalloon) interactText = `🎈 ALTITUDE ${Math.round(hotAirBalloon.y - T.getHeight(hotAirBalloon.x, hotAirBalloon.z))}m • Hold [Space] Burner • [C] Descend • [E] Jump Out`;
     else if (state.ridingHorseIdx >= 0) interactText = `🐴 RIDING ${wildHorses[state.ridingHorseIdx].name.toUpperCase()} • [WASD] Gallop • [Space] Jump • [E] Dismount`;
     else if (state.gliding) interactText = '🪂 HANG GLIDING • Steer with Mouse • [Space] Fold Glider';
@@ -8917,8 +8934,9 @@ function animate() {
   updateDayCycle(state.worldTime, state.joined ? state.pos : camera.position);
 
   // Dynamic Weather FX (Rain & Mist Fog tuned for expanded 880x880 valley!)
-  const targetFog = state.weather === 'rain' ? 0.0055 : (state.weather === 'mist' ? 0.0068 : 0.0028);
-  fog.density = THREE.MathUtils.lerp(fog.density, targetFog, Math.min(1, dt * 0.6));
+  const baseFog = state.weather === 'rain' ? 0.0055 : (state.weather === 'mist' ? 0.0068 : 0.0028);
+  const targetFog = (state.inTurret && state.aimFactor > 0.5) ? baseFog * 0.35 : baseFog;
+  fog.density = THREE.MathUtils.lerp(fog.density, targetFog, Math.min(1, dt * (state.inTurret ? 6.0 : 0.6)));
   rainLines.visible = state.weather === 'rain';
   if (rainLines.visible) {
     const rPos = rainGeo.attributes.position;
@@ -9057,7 +9075,7 @@ function animate() {
       boltVolleyInst.setMatrixAt(i, _boltHideMat);
       continue;
     }
-    b.vel.y -= 9.5 * dt;
+    if (!b.noDrop) b.vel.y -= 9.5 * dt;
     b.pos.addScaledVector(b.vel, dt);
     const gY = T.getHeight(b.pos.x, b.pos.z);
     if (b.pos.y <= gY) {
