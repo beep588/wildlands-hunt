@@ -2146,6 +2146,28 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     roomEmit('leaderboard', getLeaderboard());
   };
 
+  handlers['raftRunComplete'] = (socket, data) => {
+    const player = players.get(socket.id);
+    if (!player || !data || currentMap !== 'rocky') return;
+    const now = Date.now();
+    if (now - (player.lastRaftAt || 0) < 10000) return;
+    const runSec = Number(data.timeSec);
+    if (!Number.isFinite(runSec) || runSec < 5 || runSec > 600) return;
+    player.lastRaftAt = now;
+    const gates = clamp(Math.floor(Number(data.gatesCleared) || 0), 0, 6);
+    const pts = 250 + gates * 35 + (gates === 6 ? 60 : 0);
+    const coins = 120 + gates * 20;
+    addPlayerScore(player, pts);
+    awardCoins(player, socket, coins);
+    persistPlayerProgress(player);
+    roomEmit('raftRunFinished', {
+      rafterId: player.id, rafterName: player.name,
+      timeSec: +runSec.toFixed(1), gatesCleared: gates,
+      points: pts, coins
+    });
+    roomEmit('leaderboard', getLeaderboard());
+  };
+
   handlers['playerEmote'] = (socket, data) => {
     const player = players.get(socket.id);
     if (!player) return;
@@ -2506,7 +2528,7 @@ const REALM_EVENTS = [
   'shootBarrel', 'shootTarget', 'placeTrap', 'toggleSafeMode',
   'launchFirework', 'stuntBonus', 'campfireRoast', 'lootChest',
   'skeetHit', 'migrationHit', 'switchMap', 'takePhoto',
-  'raceComplete', 'playerEmote', 'shopBuy', 'equipOutfit', 'chatMessage'
+  'raceComplete', 'raftRunComplete', 'playerEmote', 'shopBuy', 'equipOutfit', 'chatMessage'
 ];
 
 module.exports = { createRealm, REALM_EVENTS };

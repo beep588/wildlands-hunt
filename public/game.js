@@ -792,6 +792,21 @@ class SoundEngine {
     this.playNoiseBurst({ buf: 'pink', startOffset: 0.055, duration: 0.032, filterType: 'bandpass', freqStart: 2400, freqEnd: 950, q: 1.8, gainPeak: 0.22, attack: 0.001 });
   }
 
+  playPaddleSplash() {
+    if (!this.ctx || !this.pinkBuf) return;
+    // Crisp oar-dip & rushing water pull
+    this.playNoiseBurst({ buf: 'pink', duration: 0.22, filterType: 'bandpass', freqStart: 1350, freqEnd: 460, q: 1.4, gainPeak: 0.24, attack: 0.012, reverbAmt: 0.25 });
+    this.playNoiseBurst({ buf: 'white', startOffset: 0.03, duration: 0.14, filterType: 'highpass', freqStart: 2200, freqEnd: 1400, q: 0.9, gainPeak: 0.09, attack: 0.01 });
+  }
+
+  playRapidSplash(intensity = 0.7) {
+    if (!this.ctx || !this.brownBuf) return;
+    const g = Math.min(0.45, 0.16 + intensity * 0.28);
+    // Heavy frothy whitewater wave crash & spray!
+    this.playNoiseBurst({ buf: 'brown', duration: 0.42, filterType: 'lowpass', freqStart: 780, freqEnd: 240, q: 0.8, gainPeak: g, attack: 0.02, reverbAmt: 0.35 });
+    this.playNoiseBurst({ buf: 'white', startOffset: 0.02, duration: 0.36, filterType: 'bandpass', freqStart: 2600, freqEnd: 1150, q: 0.85, gainPeak: g * 0.65, attack: 0.015 });
+  }
+
   playGuitarChord() {
     if (!this.ctx) return;
     // Warm acoustic campfire guitar strum (G-major / D-major / Em / C alternating!)
@@ -4348,6 +4363,297 @@ const extraDetailRefs = {
 }
 
 // ============================================================================
+// ROCKY MOUNTAIN WHITEWATER RIVER RAFTING (Rushing River, Rapids, Gates & Raft!)
+// ============================================================================
+const rockyRiverGroup = new THREE.Group();
+const RAFT_PUTIN_POS = { x: 181.5, z: 136.5, y: 20.1 };
+const RAFT_SHUTTLE_POS = { x: 14.5, z: -8.5, y: T.getHeight(14.5, -8.5) };
+const RIVER_BOULDERS = [];
+const RIVER_GATES = [];
+let riverWaterTex = null;
+let riverFoamInst = null;
+const riverFoamItems = [];
+const whitewaterRaft = {
+  mesh: new THREE.Group(),
+  paddlePivot: null,
+  x: 187.5, y: 19.3, z: 129.0,
+  vx: 0, vz: 0,
+  yaw: Math.PI,
+  pitch: 0, roll: 0,
+  paddlePhase: 0, paddleSide: 1,
+  boostCooldown: 0, splashTimer: 0,
+  runActive: false, runStartMs: 0, gatesCleared: 0, bestTimeSec: null,
+  inLake: false
+};
+{
+  const samples = T.getRockyRiverSamples ? T.getRockyRiverSamples() : [];
+  if (samples.length > 2) {
+    // 1. Procedural Scrolling Whitewater Rapids Texture (turbulent glacial cyan + foamy white streaks!)
+    const rc = document.createElement('canvas');
+    rc.width = 256; rc.height = 512;
+    const rctx = rc.getContext('2d');
+    const grad = rctx.createLinearGradient(0, 0, 256, 0);
+    grad.addColorStop(0, '#c7f4ff');
+    grad.addColorStop(0.14, '#229ec2');
+    grad.addColorStop(0.5, '#13789c');
+    grad.addColorStop(0.86, '#229ec2');
+    grad.addColorStop(1, '#c7f4ff');
+    rctx.fillStyle = grad;
+    rctx.fillRect(0, 0, 256, 512);
+    const rr = T.mulberry32(80421);
+    for (let i = 0; i < 220; i++) {
+      const fx = rr() * 256;
+      const fy = rr() * 512;
+      const fw = 5 + rr() * 18;
+      const fh = 24 + rr() * 72;
+      rctx.fillStyle = i % 3 === 0 ? 'rgba(240, 253, 255, 0.52)' : 'rgba(186, 230, 253, 0.34)';
+      rctx.fillRect(fx - fw / 2, fy, fw, fh);
+      if (fy + fh > 512) rctx.fillRect(fx - fw / 2, fy - 512, fw, fh);
+    }
+    riverWaterTex = new THREE.CanvasTexture(rc);
+    riverWaterTex.wrapS = THREE.RepeatWrapping;
+    riverWaterTex.wrapT = THREE.RepeatWrapping;
+    riverWaterTex.repeat.set(1, 14);
+
+    // 2. Continuous Smooth Curved River Ribbon Mesh following the Rocky Mountain Gorge
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const totalLen = samples[samples.length - 1].cumDist || 260;
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      const rx = -s.tz, rz = s.tx;
+      const halfW = s.width * 1.16;
+      positions.push(s.x - rx * halfW, s.y, s.z - rz * halfW);
+      positions.push(s.x + rx * halfW, s.y, s.z + rz * halfW);
+      const vCoord = s.cumDist / 22.0;
+      uvs.push(0, vCoord, 1, vCoord);
+      if (i < samples.length - 1) {
+        const base = i * 2;
+        indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      }
+    }
+    const rGeo = new THREE.BufferGeometry();
+    rGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    rGeo.setIndex(indices);
+    rGeo.computeVertexNormals();
+    const rMat = new THREE.MeshStandardMaterial({
+      map: riverWaterTex, color: 0xddf7ff,
+      roughness: 0.14, metalness: 0.32,
+      transparent: true, opacity: 0.9, side: THREE.DoubleSide
+    });
+    const riverMesh = new THREE.Mesh(rGeo, rMat);
+    riverMesh.receiveShadow = true;
+    rockyRiverGroup.add(riverMesh);
+
+    // 3. GPU-Instanced Whitewater Foam Crests tumbling down the rapids (1 draw call!)
+    const foamCount = 120;
+    const foamGeo = new THREE.SphereGeometry(0.45, 7, 5);
+    foamGeo.scale(1.4, 0.34, 1.9);
+    riverFoamInst = new THREE.InstancedMesh(
+      foamGeo,
+      new THREE.MeshBasicMaterial({ color: 0xf0fdff, transparent: true, opacity: 0.72 }),
+      foamCount
+    );
+    riverFoamInst.frustumCulled = false;
+    for (let i = 0; i < foamCount; i++) {
+      riverFoamItems.push({
+        t: rr(),
+        latFrac: (rr() - 0.5) * 1.5,
+        speed: 0.045 + rr() * 0.032,
+        scale: 0.65 + rr() * 1.15,
+        phase: rr() * Math.PI * 2
+      });
+    }
+    rockyRiverGroup.add(riverFoamInst);
+
+    // 4. 14 Wet Mossy Granite Slalom Boulders inside the rapids!
+    const boulderMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x4b5563, roughness: 0.48, metalness: 0.15 });
+    const foamRingMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.68 });
+    const boulderTList = [0.12, 0.19, 0.25, 0.31, 0.38, 0.44, 0.51, 0.57, 0.63, 0.69, 0.74, 0.80, 0.85, 0.90];
+    boulderTList.forEach((bt, idx) => {
+      const sIdx = Math.min(samples.length - 1, Math.floor(bt * (samples.length - 1)));
+      const s = samples[sIdx];
+      const rx = -s.tz, rz = s.tx;
+      const side = (idx % 2 === 0 ? 1 : -1) * (0.34 + (idx % 3) * 0.12);
+      const bx = s.x + rx * s.width * side;
+      const bz = s.z + rz * s.width * side;
+      const rad = 1.25 + (idx % 3) * 0.35;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rad, 1), boulderMat);
+      rock.scale.set(1.15, 0.72, 1.05);
+      rock.position.set(bx, s.y - 0.15, bz);
+      rock.rotation.set(idx * 0.7, idx * 1.3, 0);
+      rock.castShadow = true; rock.receiveShadow = true;
+      rockyRiverGroup.add(rock);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(rad * 1.08, 0.14, 5, 12), foamRingMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(bx, s.y + 0.06, bz);
+      rockyRiverGroup.add(ring);
+      RIVER_BOULDERS.push({ x: bx, y: s.y, z: bz, radius: rad + 0.45 });
+    });
+
+    // 5. 6 Glowing Whitewater Slalom Gates (shoot through for +35 bonus points each!)
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 });
+    const gateTList = [0.16, 0.29, 0.46, 0.60, 0.76, 0.91];
+    gateTList.forEach((gt, idx) => {
+      const sIdx = Math.min(samples.length - 1, Math.floor(gt * (samples.length - 1)));
+      const s = samples[sIdx];
+      const rx = -s.tz, rz = s.tx;
+      const offsetLat = ((idx % 2 === 0 ? -1 : 1) * 0.16) * s.width;
+      const gx = s.x + rx * offsetLat, gz = s.z + rz * offsetLat;
+      const gateHalfW = 3.6;
+      const beaconMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+      const beacons = [];
+      [-1, 1].forEach(side => {
+        const px = gx + rx * side * gateHalfW, pz = gz + rz * side * gateHalfW;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.8, 8), poleMat);
+        pole.position.set(px, s.y + 1.6, pz);
+        rockyRiverGroup.add(pole);
+        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), beaconMat);
+        orb.position.set(px, s.y + 3.65, pz);
+        rockyRiverGroup.add(orb);
+        beacons.push(orb);
+      });
+      // Overhead suspended slalom ribbon
+      const wire = new THREE.Mesh(new THREE.BoxGeometry(gateHalfW * 2, 0.12, 0.12), beaconMat);
+      wire.position.set(gx, s.y + 3.5, gz);
+      wire.rotation.y = Math.atan2(rz, rx);
+      rockyRiverGroup.add(wire);
+      RIVER_GATES.push({ idx, x: gx, z: gz, radius: gateHalfW + 0.9, cleared: false, mat: beaconMat, beacons });
+    });
+
+    // 6. Timber Rafting Put-In Launch Ramp at Headwaters (181.5, 136.5)
+    const launchGroup = new THREE.Group();
+    const s0 = samples[0];
+    launchGroup.position.set(RAFT_PUTIN_POS.x, s0.y + 0.65, RAFT_PUTIN_POS.z);
+    launchGroup.rotation.y = Math.atan2(s0.x - RAFT_PUTIN_POS.x, s0.z - RAFT_PUTIN_POS.z);
+    const dockPlankMat = new THREE.MeshStandardMaterial({ color: 0x8f623c, roughness: 0.85 });
+    const dockLogMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x614025, roughness: 0.92 });
+    const lDeck = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.28, 7.2), dockPlankMat);
+    lDeck.position.set(0, 0.12, 1.4); lDeck.receiveShadow = true; launchGroup.add(lDeck);
+    [-1.9, 1.9].forEach(px => {
+      [-1.4, 4.2].forEach(pz => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 3.2, 7), dockLogMat);
+        post.position.set(px, -1.1, pz); launchGroup.add(post);
+      });
+    });
+    // Glowing cyan Raft Launch Archway Sign!
+    [-1.9, 1.9].forEach(px => {
+      const archP = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 3.2, 8), dockLogMat);
+      archP.position.set(px, 1.75, -1.4); launchGroup.add(archP);
+    });
+    const signBoard = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.65, 0.16), new THREE.MeshStandardMaterial({ color: 0x0e7490, roughness: 0.55 }));
+    signBoard.position.set(0, 3.15, -1.4); launchGroup.add(signBoard);
+    const launchBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
+    launchBeacon.position.set(0, 3.85, -1.4); launchGroup.add(launchBeacon);
+    rockyRiverGroup.add(launchGroup);
+
+    // 7. Basecamp Rapids Shuttle Signpost at (14.5, -8.5) — press [E] at Rocky Basecamp to jump straight to Rapids Launch!
+    const shuttleGroup = new THREE.Group();
+    shuttleGroup.position.set(RAFT_SHUTTLE_POS.x, RAFT_SHUTTLE_POS.y, RAFT_SHUTTLE_POS.z);
+    shuttleGroup.rotation.y = -0.7;
+    const shPost = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.2, 8), dockLogMat);
+    shPost.position.y = 1.6; shuttleGroup.add(shPost);
+    const shBoard = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.72, 0.14), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55 }));
+    shBoard.position.set(0, 2.75, 0); shuttleGroup.add(shBoard);
+    const miniRaft = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.12, 8, 16), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 }));
+    miniRaft.scale.set(0.85, 1.45, 1); miniRaft.position.set(0, 1.45, 0.16); shuttleGroup.add(miniRaft);
+    const shBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    shBeacon.position.set(0, 3.55, 0); shuttleGroup.add(shBeacon);
+    rockyRiverGroup.add(shuttleGroup);
+    mapLandmarkSnaps.push({ obj: shuttleGroup, x: RAFT_SHUTTLE_POS.x, z: RAFT_SHUTTLE_POS.z, yOff: 0, dataObj: RAFT_SHUTTLE_POS });
+
+    // 8. Detailed 3D Inflatable Whitewater Raft (Expedition Yellow & Orange Hypalon Pontoons + Animated Paddle!)
+    const raftYellow = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42, metalness: 0.08 });
+    const raftOrange = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45, metalness: 0.08 });
+    const raftFloorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const ropeGrabMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
+    // Elongated oval inflatable outer tube ring
+    const outerTube = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.34, 12, 24), raftYellow);
+    outerTube.rotation.x = Math.PI / 2;
+    outerTube.scale.set(0.86, 1.52, 1.0);
+    outerTube.position.y = 0.28;
+    outerTube.castShadow = true;
+    whitewaterRaft.mesh.add(outerTube);
+    // Orange wear-patch stripes on bow, stern & flanks
+    [-1.78, 1.78].forEach(pz => {
+      const bumper = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.55, 6, 10), raftOrange);
+      bumper.rotation.z = Math.PI / 2;
+      bumper.position.set(0, 0.34, pz);
+      whitewaterRaft.mesh.add(bumper);
+    });
+    // Ribbed dark Hypalon floor + twin inflatable thwart seats
+    const rFloor = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.14, 16), raftFloorMat);
+    rFloor.scale.set(1.0, 1.0, 1.65); rFloor.position.y = 0.12;
+    whitewaterRaft.mesh.add(rFloor);
+    [-0.58, 0.58].forEach(tz => {
+      const thwart = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.52, 10), raftOrange);
+      thwart.rotation.z = Math.PI / 2;
+      thwart.position.set(0, 0.34, tz);
+      whitewaterRaft.mesh.add(thwart);
+    });
+    // White perimeter grab-rope
+    const grabRope = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.028, 6, 24), ropeGrabMat);
+    grabRope.rotation.x = Math.PI / 2;
+    grabRope.scale.set(0.86, 1.5, 1.0);
+    grabRope.position.y = 0.42;
+    whitewaterRaft.mesh.add(grabRope);
+    // Animated Guide Paddle (pivots smoothly left/right as you stroke!)
+    const paddlePivot = new THREE.Group();
+    paddlePivot.position.set(0.78, 0.62, 0.25);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.05, 8), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.5 }));
+    shaft.position.y = -0.35; shaft.rotation.z = 0.38;
+    paddlePivot.add(shaft);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.54, 0.04), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35 }));
+    blade.position.set(0.46, -1.22, 0); blade.rotation.z = 0.38;
+    paddlePivot.add(blade);
+    const tGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.18, 6), raftOrange);
+    tGrip.rotation.z = Math.PI / 2; tGrip.position.set(-0.38, 0.62, 0);
+    paddlePivot.add(tGrip);
+    whitewaterRaft.mesh.add(paddlePivot);
+    whitewaterRaft.paddlePivot = paddlePivot;
+
+    whitewaterRaft.x = s0.x; whitewaterRaft.y = s0.y + 0.08; whitewaterRaft.z = s0.z;
+    whitewaterRaft.yaw = Math.atan2(-s0.tx, -s0.tz);
+    whitewaterRaft.mesh.position.set(whitewaterRaft.x, whitewaterRaft.y, whitewaterRaft.z);
+    whitewaterRaft.mesh.rotation.y = whitewaterRaft.yaw;
+    rockyRiverGroup.add(whitewaterRaft.mesh);
+  }
+  rockyRiverGroup.visible = false;
+  scene.add(rockyRiverGroup);
+}
+
+function resetWhitewaterRaftToPutIn(boardNow = false) {
+  const samples = T.getRockyRiverSamples ? T.getRockyRiverSamples() : [];
+  if (!samples.length) return;
+  const s0 = samples[0];
+  whitewaterRaft.x = s0.x;
+  whitewaterRaft.y = s0.y + 0.08;
+  whitewaterRaft.z = s0.z;
+  whitewaterRaft.vx = 0;
+  whitewaterRaft.vz = 0;
+  whitewaterRaft.yaw = Math.atan2(-s0.tx, -s0.tz);
+  whitewaterRaft.pitch = 0;
+  whitewaterRaft.roll = 0;
+  whitewaterRaft.inLake = false;
+  whitewaterRaft.runActive = boardNow;
+  whitewaterRaft.runStartMs = performance.now();
+  whitewaterRaft.gatesCleared = 0;
+  RIVER_GATES.forEach(g => { g.cleared = false; g.mat.color.setHex(0x22d3ee); });
+  whitewaterRaft.mesh.position.set(whitewaterRaft.x, whitewaterRaft.y, whitewaterRaft.z);
+  whitewaterRaft.mesh.rotation.set(0, whitewaterRaft.yaw, 0);
+  if (boardNow) {
+    state.inRaft = true;
+    state.yaw = whitewaterRaft.yaw;
+    state.pos.set(whitewaterRaft.x, whitewaterRaft.y + 0.55, whitewaterRaft.z);
+    state.vel.set(0, 0, 0);
+    sound.playRapidSplash(0.8);
+    showScorePopup('🛶 WHITEWATER RAFTING LAUNCHED! [WASD] Paddle & Steer • [Space] Surge • [R] Shuttle to Top • [E] Exit');
+  }
+}
+
+// ============================================================================
 // 200-BIRD SKY MIGRATION FLOCKS (5 V-Formations — ONLY 3 Draw Calls!) + Butterflies!
 // ============================================================================
 const MIGRATION_COUNT = 200;
@@ -4542,6 +4848,12 @@ function applyClientMap(mapId) {
     pill.classList.toggle('rocky', isRocky);
   }
   rockySpiresGroup.visible = isRocky;
+  rockyRiverGroup.visible = isRocky;
+  if (!isRocky && state.inRaft) {
+    state.inRaft = false;
+  } else if (isRocky) {
+    resetWhitewaterRaftToPutIn(false);
+  }
   if (extraDetailRefs.flowerInst) {
     for (let i = 0; i < extraDetailRefs.flowerCoords.length; i++) {
       const f = extraDetailRefs.flowerCoords[i];
@@ -4595,7 +4907,7 @@ function applyClientMap(mapId) {
     extraDetailRefs.reedStemInst.instanceMatrix.needsUpdate = true;
     extraDetailRefs.reedHeadInst.instanceMatrix.needsUpdate = true;
   }
-  showScorePopup(isRocky ? '⛰ ARRIVED AT ROCKY MOUNTAIN PEAKS! (Snow Summits & Alpine Crags)' : '🌲 RETURNED TO PINE VALLEY!');
+  showScorePopup(isRocky ? '⛰ ARRIVED AT ROCKY MOUNTAIN PEAKS! (Whitewater Rafting Shuttle right at Basecamp!)' : '🌲 RETURNED TO PINE VALLEY!');
 }
 
 // Smooth Organic Clouds
@@ -4944,7 +5256,7 @@ const state = {
 
   recoilPitch: 0, recoilZ: 0, boltAnim: 0, muzzleFlashTimer: 0,
   bobPhase: 0, stepAccum: 0, swayX: 0, swayY: 0,
-  traps: 3, coins: 250, outfit: 'default', ownedItems: [], shopItems: [], shopOpen: false, safeMode: false, gliding: false, inBoat: false, inBalloon: false, ridingHorseIdx: -1, thermal: false, grappleTarget: null, mapId: 'pine', trophies: [], raceActive: false, raceStartMs: 0, raceNextCp: 0, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, atvVelY: 0, atvAirTime: 0, atvJumpStart: null, lastAtvSend: 0, zipline: null, geyserCooldown: 0,
+  traps: 3, coins: 250, outfit: 'default', ownedItems: [], shopItems: [], shopOpen: false, safeMode: false, gliding: false, inBoat: false, inRaft: false, inBalloon: false, ridingHorseIdx: -1, thermal: false, grappleTarget: null, mapId: 'pine', trophies: [], raceActive: false, raceStartMs: 0, raceNextCp: 0, drivingAtvId: null, atvSpeed: 0, atvSteer: 0, atvVelY: 0, atvAirTime: 0, atvJumpStart: null, lastAtvSend: 0, zipline: null, geyserCooldown: 0,
   worldTime: 0.44, activeEvent: null, lastNetSend: 0
 };
 
@@ -6826,7 +7138,7 @@ socket.on('migrationConfirmed', (evt) => {
 
 socket.on('mapChanged', (evt) => {
   if (state.drivingAtvId) dismountAtv();
-  state.inBoat = false; state.inBalloon = false; state.ridingHorseIdx = -1;
+  state.inBoat = false; state.inRaft = false; state.inBalloon = false; state.ridingHorseIdx = -1;
   state.zipline = null; state.gliding = false; state.grappleTarget = null;
   applyClientMap(evt.mapId);
   (evt.vehicles || []).forEach(upsertVehicleClient);
@@ -6854,6 +7166,13 @@ socket.on('raceFinished', (evt) => {
     showScorePopup(`${tag} ${evt.time}s (+${evt.points} PTS)`);
   }
   addKillFeed(`🏁 ${evt.racerName} finished the Off-Road Race in ${evt.time}s!${evt.isRecord ? ' (RECORD!)' : ''}`, '#facc15');
+});
+
+socket.on('raftRunFinished', (evt) => {
+  if (evt.rafterId === state.selfId) {
+    showScorePopup(`🛶 WHITEWATER RUN COMPLETE! ${evt.timeSec}s • ${evt.gatesCleared}/6 Gates • +${evt.points} PTS • +${evt.coins} COINS • [R] Run Again!`);
+  }
+  addKillFeed(`🛶 ${evt.rafterName} conquered the Rocky Whitewater Rapids in ${evt.timeSec}s (${evt.gatesCleared}/6 Gates)! +${evt.points}`, '#22d3ee');
 });
 
 socket.on('emotePlayed', (evt) => {
@@ -7388,7 +7707,7 @@ function tryPlaceTrap() {
 }
 
 function tryFireGrapple() {
-  if (!state.joined || state.drivingAtvId || state.inBoat || state.inBalloon || state.ridingHorseIdx >= 0) return;
+  if (!state.joined || state.drivingAtvId || state.inBoat || state.inRaft || state.inBalloon || state.ridingHorseIdx >= 0) return;
   raycaster.setFromCamera({ x: 0, y: 0 }, camera);
   const maxD = 62;
   raycaster.far = maxD;
@@ -7496,6 +7815,27 @@ function tryChopTree() {
     showScorePopup('🚣 Stepped off the rowboat onto Emerald Dock');
     return;
   }
+  // 2B. Exit Rocky Mountain Whitewater Raft safely onto Put-In, Lake Dock, or nearest dry riverbank!
+  if (state.inRaft) {
+    state.inRaft = false;
+    whitewaterRaft.vx = 0; whitewaterRaft.vz = 0;
+    const ri = T.getRockyRiverInfo ? T.getRockyRiverInfo(whitewaterRaft.x, whitewaterRaft.z) : null;
+    if (whitewaterRaft.inLake || (ri && ri.t > 0.92)) {
+      state.pos.set(dockInfo.x, dockInfo.y + 0.3, dockInfo.z);
+      showScorePopup('🛶 Stepped out of the raft onto Glacial Lake Dock!');
+    } else if (ri) {
+      const side = ri.lateral >= 0 ? 1 : -1;
+      const bankX = ri.cx + ri.rx * side * (ri.width + 4.5);
+      const bankZ = ri.cz + ri.rz * side * (ri.width + 4.5);
+      state.pos.set(bankX, T.getHeight(bankX, bankZ) + 0.4, bankZ);
+      showScorePopup('🛶 Stepped out of the Whitewater Raft onto the riverbank');
+    } else {
+      state.pos.set(RAFT_PUTIN_POS.x, T.getHeight(RAFT_PUTIN_POS.x, RAFT_PUTIN_POS.z) + 0.4, RAFT_PUTIN_POS.z);
+      showScorePopup('🛶 Stepped out of the Whitewater Raft');
+    }
+    state.vel.set(0, 0, 0);
+    return;
+  }
   // 3. Dismount ATV if currently driving
   if (state.drivingAtvId) {
     dismountAtv();
@@ -7555,6 +7895,33 @@ function tryChopTree() {
     state.yaw = pondBoat.yaw;
     showScorePopup('🚣 PADDLING ROWBOAT • WASD to Paddle • Equip [6] Rod to Fish • E to Exit');
     return;
+  }
+  // 5B. Rocky Mountain Whitewater Rafting: Board Raft, Launch at Put-In, or Take Basecamp Rapids Shuttle!
+  if (state.mapId === 'rocky') {
+    if (Math.hypot(state.pos.x - RAFT_SHUTTLE_POS.x, state.pos.z - RAFT_SHUTTLE_POS.z) <= 5.0) {
+      cancelFishing();
+      resetWhitewaterRaftToPutIn(true);
+      return;
+    }
+    if (Math.hypot(state.pos.x - RAFT_PUTIN_POS.x, state.pos.z - RAFT_PUTIN_POS.z) <= 7.5) {
+      cancelFishing();
+      resetWhitewaterRaftToPutIn(true);
+      return;
+    }
+    if (Math.hypot(state.pos.x - whitewaterRaft.x, state.pos.z - whitewaterRaft.z) <= 6.2) {
+      cancelFishing();
+      state.inRaft = true;
+      state.yaw = whitewaterRaft.yaw;
+      if (!whitewaterRaft.runActive && !whitewaterRaft.inLake) {
+        whitewaterRaft.runActive = true;
+        whitewaterRaft.runStartMs = performance.now();
+        whitewaterRaft.gatesCleared = 0;
+        RIVER_GATES.forEach(g => { g.cleared = false; g.mat.color.setHex(0x22d3ee); });
+      }
+      sound.playPaddleSplash();
+      showScorePopup('🛶 BOARDED WHITEWATER RAFT! [WASD] Paddle & Steer • [Space] Surge • [R] Shuttle to Top • [E] Exit');
+      return;
+    }
   }
   // 6. Launch on nearby Canopy Zipline!
   const nearZip = findNearbyZipline();
@@ -8155,7 +8522,9 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyF' && state.embedFallback) fireWeapon(1.0);
   else if (e.code === 'KeyV') setCameraMode(state.cameraMode === 'fp' ? 'tp' : 'fp');
   else if (e.code === 'KeyR') {
-    if (state.weapon === 'hammer') {
+    if (state.inRaft) {
+      resetWhitewaterRaftToPutIn(true);
+    } else if (state.weapon === 'hammer') {
       state.buildRotY = (state.buildRotY + (state.buildSnap ? Math.PI / 2 : Math.PI / 4)) % (Math.PI * 2);
     } else {
       startReload();
@@ -8164,7 +8533,16 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyC') state.crouching = !state.crouching;
   else if (e.code === 'ShiftLeft' && state.weapon !== 'fishing_rod' && state.weapon !== 'hammer') state.aiming = true;
   else if (e.code === 'Space') {
-    if (state.inBalloon) {
+    if (state.inRaft) {
+      if (whitewaterRaft.boostCooldown <= 0) {
+        whitewaterRaft.boostCooldown = 1.5;
+        const fx = -Math.sin(whitewaterRaft.yaw), fz = -Math.cos(whitewaterRaft.yaw);
+        whitewaterRaft.vx += fx * 9.0;
+        whitewaterRaft.vz += fz * 9.0;
+        sound.playRapidSplash(0.85);
+        spawnWaterRipple(whitewaterRaft.x, whitewaterRaft.z, 0xf0fdff);
+      }
+    } else if (state.inBalloon) {
       sound.playBurnerRoar();
     } else if (state.ridingHorseIdx >= 0) {
       const h = wildHorses[state.ridingHorseIdx];
@@ -8175,9 +8553,9 @@ window.addEventListener('keydown', (e) => {
     } else if (state.gliding) {
       state.gliding = false;
       sound.updateZiplineSound(false, 0);
-    } else if (state.onGround && !state.drivingAtvId && !state.inBoat && !state.zipline) {
+    } else if (state.onGround && !state.drivingAtvId && !state.inBoat && !state.inRaft && !state.zipline) {
       state.vel.y = 8.4; state.onGround = false; state.crouching = false;
-    } else if (!state.onGround && !state.drivingAtvId && !state.inBoat && !state.zipline) {
+    } else if (!state.onGround && !state.drivingAtvId && !state.inBoat && !state.inRaft && !state.zipline) {
       const gH = getWalkableSurfaceHeight(state.pos.x, state.pos.z, state.pos.y);
       if (state.pos.y > gH + 1.8) {
         state.gliding = true;
@@ -8462,6 +8840,33 @@ function renderRadar(elapsed) {
   const pondP = toRadar(T.POND_CENTER.x, T.POND_CENTER.z);
   ctx.fillStyle = 'rgba(45, 212, 191, 0.28)';
   ctx.beginPath(); ctx.arc(pondP.x, pondP.y, T.POND_RADIUS * scale, 0, Math.PI * 2); ctx.fill();
+
+  // Rocky Mountain Whitewater River ribbon & Yellow Raft blip on radar!
+  if (state.mapId === 'rocky' && T.getRockyRiverSamples) {
+    const rSamps = T.getRockyRiverSamples();
+    if (rSamps.length > 2) {
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < rSamps.length; i += 3) {
+        const rp = toRadar(rSamps[i].x, rSamps[i].z);
+        if (i === 0) ctx.moveTo(rp.x, rp.y); else ctx.lineTo(rp.x, rp.y);
+      }
+      ctx.stroke();
+      const raftP = toRadar(whitewaterRaft.x, whitewaterRaft.z);
+      if (raftP.dist <= range) {
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath(); ctx.arc(raftP.x, raftP.y, 3.6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 1.2; ctx.stroke();
+      }
+      const shP = toRadar(RAFT_SHUTTLE_POS.x, RAFT_SHUTTLE_POS.z);
+      if (shP.dist <= range) {
+        ctx.fillStyle = '#06b6d4';
+        ctx.fillRect(shP.x - 2.5, shP.y - 2.5, 5, 5);
+      }
+    }
+  }
 
   // 5 Named Landmarks pinned cleanly (clamped to radar edge if far so you can navigate to them!)
   ctx.font = 'bold 8px Segoe UI, sans-serif';
@@ -9308,6 +9713,163 @@ function animate() {
       state.onGround = true;
       horizSpeed = Math.abs(pondBoat.speed);
       state.moveState = 'idle';
+    } else if (state.inRaft && state.mapId === 'rocky') {
+      // === ROCKY MOUNTAIN WHITEWATER RIVER RAFTING PHYSICS ===
+      sound.updateAtvEngine(false, 0);
+      sound.updateZiplineSound(false, 0);
+      whitewaterRaft.boostCooldown = Math.max(0, whitewaterRaft.boostCooldown - dt);
+      whitewaterRaft.splashTimer = Math.max(0, whitewaterRaft.splashTimer - dt);
+
+      const ri = T.getRockyRiverInfo ? T.getRockyRiverInfo(whitewaterRaft.x, whitewaterRaft.z) : null;
+      const onRiver = !!(ri && ri.dist < ri.width * 1.45 && ri.t < 0.96);
+
+      // Steering & forward/reverse paddling
+      whitewaterRaft.yaw -= inputRight * 2.35 * dt;
+      const fwdX = -Math.sin(whitewaterRaft.yaw), fwdZ = -Math.cos(whitewaterRaft.yaw);
+      const rightX = Math.cos(whitewaterRaft.yaw), rightZ = -Math.sin(whitewaterRaft.yaw);
+
+      const paddleAcc = inputForward > 0 ? 14.5 : (inputForward < 0 ? -10.5 : 0);
+      whitewaterRaft.vx += fwdX * paddleAcc * dt;
+      whitewaterRaft.vz += fwdZ * paddleAcc * dt;
+      // Lateral paddle carving force so you can dodge boulders cleanly!
+      if (inputRight !== 0) {
+        whitewaterRaft.vx += rightX * inputRight * 7.5 * dt;
+        whitewaterRaft.vz += rightZ * inputRight * 7.5 * dt;
+      }
+
+      if (onRiver) {
+        whitewaterRaft.inLake = false;
+        // Authentic downhill whitewater current accelerated by gorge slope!
+        const currentSpd = 6.8 + ri.slope * 72.0;
+        const curX = ri.tx * currentSpd, curZ = ri.tz * currentSpd;
+        const drag = Math.min(1, dt * 1.9);
+        whitewaterRaft.vx = THREE.MathUtils.lerp(whitewaterRaft.vx, curX + fwdX * (inputForward > 0 ? 7.5 : (inputForward < 0 ? -4.5 : 0)), drag);
+        whitewaterRaft.vz = THREE.MathUtils.lerp(whitewaterRaft.vz, curZ + fwdZ * (inputForward > 0 ? 7.5 : (inputForward < 0 ? -4.5 : 0)), drag);
+      } else {
+        // Calm Glacial Alpine Lake paddling at bottom of the rapids!
+        const lakeDrag = Math.min(1, dt * 2.4);
+        whitewaterRaft.vx = THREE.MathUtils.lerp(whitewaterRaft.vx, fwdX * (inputForward > 0 ? 8.5 : (inputForward < 0 ? -4.2 : 0)), lakeDrag);
+        whitewaterRaft.vz = THREE.MathUtils.lerp(whitewaterRaft.vz, fwdZ * (inputForward > 0 ? 8.5 : (inputForward < 0 ? -4.2 : 0)), lakeDrag);
+        if (whitewaterRaft.runActive && T.getPondFactor(whitewaterRaft.x, whitewaterRaft.z).ratio < 1.15) {
+          whitewaterRaft.runActive = false;
+          whitewaterRaft.inLake = true;
+          const runSec = +((performance.now() - whitewaterRaft.runStartMs) / 1000).toFixed(1);
+          if (!whitewaterRaft.bestTimeSec || runSec < whitewaterRaft.bestTimeSec) whitewaterRaft.bestTimeSec = runSec;
+          sound.playRapidSplash(1.0);
+          spawnWaterRipple(whitewaterRaft.x, whitewaterRaft.z, 0xf0fdff);
+          socket.emit('raftRunComplete', { timeSec: runSec, gatesCleared: whitewaterRaft.gatesCleared });
+          showScorePopup(`🎉 WHITEWATER RUN COMPLETE! ${runSec}s • ${whitewaterRaft.gatesCleared}/${RIVER_GATES.length} Gates! Press [R] to Shuttle Back to Top!`);
+        }
+      }
+
+      // Clamp max raft speed & advance position
+      const rSpd = Math.hypot(whitewaterRaft.vx, whitewaterRaft.vz);
+      if (rSpd > 24) { whitewaterRaft.vx = (whitewaterRaft.vx / rSpd) * 24; whitewaterRaft.vz = (whitewaterRaft.vz / rSpd) * 24; }
+      let nx = whitewaterRaft.x + whitewaterRaft.vx * dt;
+      let nz = whitewaterRaft.z + whitewaterRaft.vz * dt;
+
+      // Soft riverbank containment OR Glacial Lake shore containment
+      const riNext = T.getRockyRiverInfo ? T.getRockyRiverInfo(nx, nz) : null;
+      if (riNext && riNext.t < 0.94) {
+        const maxLat = Math.max(2.5, riNext.width - 1.55);
+        if (Math.abs(riNext.lateral) > maxLat) {
+          const sign = riNext.lateral > 0 ? 1 : -1;
+          nx = riNext.cx + riNext.rx * sign * maxLat;
+          nz = riNext.cz + riNext.rz * sign * maxLat;
+          // Push velocity gently back toward channel center
+          whitewaterRaft.vx -= riNext.rx * sign * 3.8;
+          whitewaterRaft.vz -= riNext.rz * sign * 3.8;
+          if (whitewaterRaft.splashTimer <= 0) {
+            whitewaterRaft.splashTimer = 0.55;
+            sound.playRapidSplash(0.5);
+          }
+        }
+        whitewaterRaft.x = nx;
+        whitewaterRaft.z = nz;
+      } else if (T.getHeight(nx, nz) < T.WATER_LEVEL - 0.12) {
+        whitewaterRaft.x = nx;
+        whitewaterRaft.z = nz;
+        whitewaterRaft.inLake = true;
+      } else {
+        whitewaterRaft.vx *= -0.35;
+        whitewaterRaft.vz *= -0.35;
+      }
+
+      // Slalom Boulder collisions (bouncy inflatable Hypalon rebound + spray!)
+      for (let i = 0; i < RIVER_BOULDERS.length; i++) {
+        const b = RIVER_BOULDERS[i];
+        const dx = whitewaterRaft.x - b.x, dz = whitewaterRaft.z - b.z;
+        const d = Math.hypot(dx, dz);
+        const minD = b.radius + 1.25;
+        if (d > 0.001 && d < minD) {
+          const pushX = dx / d, pushZ = dz / d;
+          whitewaterRaft.x = b.x + pushX * minD;
+          whitewaterRaft.z = b.z + pushZ * minD;
+          whitewaterRaft.vx = pushX * 7.5 + whitewaterRaft.vx * 0.35;
+          whitewaterRaft.vz = pushZ * 7.5 + whitewaterRaft.vz * 0.35;
+          if (whitewaterRaft.splashTimer <= 0) {
+            whitewaterRaft.splashTimer = 0.45;
+            sound.playRapidSplash(0.95);
+            spawnWaterRipple(whitewaterRaft.x, whitewaterRaft.z, 0xf0fdff);
+          }
+        }
+      }
+
+      // Check 6 Whitewater Slalom Buoy Gates!
+      if (whitewaterRaft.runActive) {
+        for (let i = 0; i < RIVER_GATES.length; i++) {
+          const g = RIVER_GATES[i];
+          if (g.cleared) continue;
+          if (Math.hypot(whitewaterRaft.x - g.x, whitewaterRaft.z - g.z) <= g.radius) {
+            g.cleared = true;
+            g.mat.color.setHex(0xfde047);
+            whitewaterRaft.gatesCleared++;
+            sound.playPaddleSplash();
+            showScorePopup(`🚩 RAPIDS GATE ${whitewaterRaft.gatesCleared}/${RIVER_GATES.length} CLEARED! (+35 BONUS PTS)`);
+          }
+        }
+      }
+
+      // Compute authentic water surface height, rapids chop & pitch/roll tilt!
+      const riCur = T.getRockyRiverInfo ? T.getRockyRiverInfo(whitewaterRaft.x, whitewaterRaft.z) : null;
+      const onRivCur = !!(riCur && riCur.dist < riCur.width * 1.45 && riCur.t < 0.96);
+      const baseWY = onRivCur ? riCur.waterY : T.WATER_LEVEL;
+      const chop = onRivCur ? (Math.sin(elapsed * 7.5 + whitewaterRaft.x * 0.5) * 0.14 + Math.cos(elapsed * 5.2 + whitewaterRaft.z * 0.4) * 0.09) : Math.sin(elapsed * 2.4) * 0.045;
+      whitewaterRaft.y = damp(whitewaterRaft.y, baseWY + 0.08 + chop, 18, dt);
+
+      const targetPitch = onRivCur ? -Math.atan(riCur.slope) * 1.35 + Math.sin(elapsed * 6.4) * 0.06 : 0;
+      const targetRoll = (inputRight * 0.16) + (onRivCur ? Math.cos(elapsed * 5.8 + whitewaterRaft.z * 0.3) * 0.11 : 0);
+      whitewaterRaft.pitch = damp(whitewaterRaft.pitch, targetPitch, 10, dt);
+      whitewaterRaft.roll = damp(whitewaterRaft.roll, targetRoll, 10, dt);
+
+      whitewaterRaft.mesh.position.set(whitewaterRaft.x, whitewaterRaft.y, whitewaterRaft.z);
+      whitewaterRaft.mesh.rotation.order = 'YXZ';
+      whitewaterRaft.mesh.rotation.set(whitewaterRaft.pitch, whitewaterRaft.yaw, whitewaterRaft.roll);
+
+      // Animate paddle dipping & sweeping in sync with steering / paddling!
+      if (whitewaterRaft.paddlePivot) {
+        const stroking = inputForward !== 0 || inputRight !== 0;
+        if (stroking) {
+          whitewaterRaft.paddlePhase += dt * 7.5;
+          if (inputRight !== 0) whitewaterRaft.paddleSide = inputRight > 0 ? -1 : 1;
+          if (Math.sin(whitewaterRaft.paddlePhase) < -0.92 && whitewaterRaft.splashTimer <= 0) {
+            whitewaterRaft.splashTimer = 0.42;
+            sound.playPaddleSplash();
+          }
+        }
+        whitewaterRaft.paddlePivot.position.x = damp(whitewaterRaft.paddlePivot.position.x, whitewaterRaft.paddleSide * 0.82, 12, dt);
+        whitewaterRaft.paddlePivot.rotation.x = stroking ? Math.sin(whitewaterRaft.paddlePhase) * 0.72 : damp(whitewaterRaft.paddlePivot.rotation.x, 0, 8, dt);
+        whitewaterRaft.paddlePivot.rotation.z = whitewaterRaft.paddleSide < 0 ? 0.45 : -0.45;
+      }
+
+      if (rSpd > 3.5 && Math.random() < dt * (onRivCur ? 8 : 3)) {
+        spawnWaterRipple(whitewaterRaft.x, whitewaterRaft.z, 0xf0fdff);
+      }
+      state.pos.set(whitewaterRaft.x, whitewaterRaft.y + 0.52, whitewaterRaft.z);
+      state.vel.set(0, 0, 0);
+      state.onGround = true;
+      horizSpeed = rSpd;
+      state.moveState = 'idle';
     } else if (state.gliding) {
       // === SOARING ALPINE HANG GLIDER PHYSICS ===
       sound.updateAtvEngine(false, 0);
@@ -9642,6 +10204,39 @@ function animate() {
     if (!state.inBoat) {
       pondBoat.mesh.position.set(pondBoat.x, T.WATER_LEVEL + 0.04 + Math.sin(elapsed * 2.2) * 0.04, pondBoat.z);
     }
+    // Animate Rocky Mountain Whitewater River flowing texture, 120 GPU-instanced foam crests & moored raft!
+    if (state.mapId === 'rocky') {
+      if (riverWaterTex) riverWaterTex.offset.y -= dt * 1.45;
+      if (riverFoamInst && T.getRockyRiverSamples) {
+        const rSamps = T.getRockyRiverSamples();
+        const maxIdx = rSamps.length - 1;
+        for (let i = 0; i < riverFoamItems.length; i++) {
+          const fm = riverFoamItems[i];
+          fm.t = (fm.t + fm.speed * dt) % 1.0;
+          const fIdx = fm.t * maxIdx;
+          const i0 = Math.floor(fIdx), i1 = Math.min(maxIdx, i0 + 1), frac = fIdx - i0;
+          const s0 = rSamps[i0], s1 = rSamps[i1];
+          const sx = s0.x + (s1.x - s0.x) * frac;
+          const sy = s0.y + (s1.y - s0.y) * frac;
+          const sz = s0.z + (s1.z - s0.z) * frac;
+          const sw = s0.width + (s1.width - s0.width) * frac;
+          const rx = -(s0.tz + (s1.tz - s0.tz) * frac), rz = (s0.tx + (s1.tx - s0.tx) * frac);
+          const wx = sx + rx * sw * fm.latFrac * 0.56;
+          const wz = sz + rz * sw * fm.latFrac * 0.56;
+          const bob = Math.sin(elapsed * 6.5 + fm.phase) * 0.07;
+          dummy.position.set(wx, sy + 0.08 + bob, wz);
+          dummy.rotation.set(0, Math.atan2(s0.tx, s0.tz), 0);
+          const sc = fm.scale * (0.75 + 0.25 * Math.sin(elapsed * 5 + fm.phase));
+          dummy.scale.set(sc, sc * 0.65, sc);
+          dummy.updateMatrix();
+          riverFoamInst.setMatrixAt(i, dummy.matrix);
+        }
+        riverFoamInst.instanceMatrix.needsUpdate = true;
+      }
+      if (!state.inRaft) {
+        whitewaterRaft.mesh.position.set(whitewaterRaft.x, whitewaterRaft.y + Math.sin(elapsed * 3.1) * 0.06, whitewaterRaft.z);
+      }
+    }
     for (let i = 0; i < GEYSERS.length; i++) {
       const gs = GEYSERS[i];
       gs.mistTimer -= dt;
@@ -9784,10 +10379,19 @@ function animate() {
     else if (state.gliding) interactText = '🪂 HANG GLIDING • Steer with Mouse • [Space] Fold Glider';
     else if (state.zipline) interactText = '⚡ Press [E] to Drop Off Zipline';
     else if (state.inBoat) interactText = '🚣 [WASD] Paddle Rowboat • Equip [6] Rod to Fish • [E] Exit to Dock';
+    else if (state.inRaft) {
+      const mph = Math.round(Math.hypot(whitewaterRaft.vx, whitewaterRaft.vz) * 2.2);
+      const sec = whitewaterRaft.runActive ? ((performance.now() - whitewaterRaft.runStartMs) / 1000).toFixed(1) + 's • ' : '';
+      const cls = whitewaterRaft.inLake ? 'GLACIAL LAKE' : (mph >= 26 ? 'CLASS IV RAPIDS' : 'CLASS III RAPIDS');
+      interactText = `🛶 ${cls} • ${mph} MPH • ${sec}Gates ${whitewaterRaft.gatesCleared}/${RIVER_GATES.length} • [WASD] Paddle • [Space] Surge • [R] Top • [E] Exit`;
+    }
     else if (state.drivingAtvId) interactText = `🏍 ${Math.round(Math.abs(state.atvSpeed) * 2.2)} MPH • [WASD] Drive • Hit Yellow Ramps or Start Race! • [E] Dismount`;
     else {
       const nearShop = Math.hypot(state.pos.x - TRADING_POST.x, state.pos.z - TRADING_POST.z) <= 4.6;
       const nearTurret = findNearbyMgTurret();
+      const nearRaftShuttle = state.mapId === 'rocky' && Math.hypot(state.pos.x - RAFT_SHUTTLE_POS.x, state.pos.z - RAFT_SHUTTLE_POS.z) <= 5.0;
+      const nearRaftPutIn = state.mapId === 'rocky' && Math.hypot(state.pos.x - RAFT_PUTIN_POS.x, state.pos.z - RAFT_PUTIN_POS.z) <= 7.5;
+      const nearRaft = state.mapId === 'rocky' && Math.hypot(state.pos.x - whitewaterRaft.x, state.pos.z - whitewaterRaft.z) <= 6.2;
       const nearBalloon = Math.hypot(state.pos.x - hotAirBalloon.x, state.pos.z - hotAirBalloon.z) <= 4.2 && Math.abs(state.pos.y - hotAirBalloon.y) <= 3.5;
       const nearHorse = wildHorses.find(h => Math.hypot(state.pos.x - h.x, state.pos.z - h.z) <= 4.4);
       const nearAtv = findNearbyAtv(5.4);
@@ -9800,6 +10404,9 @@ function animate() {
       const cf = worldObjects.campfire;
       const nearFire = Math.hypot(state.pos.x - cf.x, state.pos.z - cf.z) <= 4.8 || Math.hypot(state.pos.x - cabinInfo.x, state.pos.z - cabinInfo.z) <= 5.2;
       if (nearTurret) interactText = '🔫 Press [E] to Mount Heavy Machine Gun! (0ms Reload • Infinite Belt)';
+      else if (nearRaftShuttle) interactText = '🛶 Press [E] for Instant Shuttle to Rocky Mountain Whitewater Rapids!';
+      else if (nearRaftPutIn) interactText = '🛶 Press [E] to Launch Inflatable Raft Down Whitewater Rapids!';
+      else if (nearRaft) interactText = '🛶 Press [E] to Board Rocky Mountain Whitewater Raft!';
       else if (nearShop) interactText = '🏕 Press [E] or [O] to Open Outfitter Trading Post Shop!';
       else if (nearBalloon) interactText = '🎈 Press [E] to Board Hot Air Balloon!';
       else if (nearHorse) interactText = `🐴 Press [E] to Mount ${nearHorse.name}!`;
