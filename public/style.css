@@ -1280,3 +1280,21 @@ kbd {
 .clan-swatch { width: 22px; height: 22px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
 .clan-swatch.active { border-color: #fff; transform: scale(1.15); }
 .chat-msg.clan { border-color: rgba(192, 132, 252, 0.55); background: rgba(59, 7, 100, 0.72); }
+
+/* Instant Guest Mode Button */
+.guest-divider {
+  display: flex; align-items: center; gap: 10px; margin: 10px 0 8px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.1em; color: #94a3b8;
+}
+.guest-divider::before, .guest-divider::after {
+  content: ''; flex: 1; height: 1px; background: rgba(255, 255, 255, 0.14);
+}
+.guest-btn {
+  width: 100%; padding: 11px 14px; border-radius: 10px; cursor: pointer;
+  font-size: 13.5px; font-weight: 800; color: #ecfdf5;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.42), rgba(14, 165, 233, 0.35));
+  border: 1px solid rgba(52, 211, 153, 0.65);
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+.guest-btn:hover { transform: translateY(-1px); filter: brightness(1.14); }
+.guest-btn:disabled { opacity: 0.6; cursor: wait; }

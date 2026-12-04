@@ -53,6 +53,14 @@ const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const usersDb = new Map();
 const authTokens = new Map();
+const guestSessions = new Map(); // token -> ephemeral guest userRec (not saved to users.json)
+
+function resolveUserByToken(token) {
+  if (!token) return null;
+  if (guestSessions.has(token)) return guestSessions.get(token);
+  const email = authTokens.get(token);
+  return email ? usersDb.get(email) : null;
+}
 
 function loadUsersDb() {
   try {
@@ -94,7 +102,23 @@ function issueToken(email) {
 function persistPlayerProgress(player) {
   if (!player || !player.email) return;
   const rec = usersDb.get(player.email);
-  if (!rec) return;
+  if (!rec) {
+    // Update in-memory guest session so switching servers keeps session progress without writing to disk!
+    for (const g of guestSessions.values()) {
+      if (g.email === player.email) {
+        g.score = Math.max(g.score || 0, player.score || 0);
+        g.wood = Math.round(player.wood || 0);
+        g.coins = Math.round(player.coins || 0);
+        g.traps = Math.max(0, Math.round(player.traps ?? 3));
+        g.medkits = Math.max(0, Math.round(player.medkits ?? 2));
+        g.outfit = player.outfit || 'default';
+        if (Array.isArray(player.ownedItems)) g.ownedItems = [...player.ownedItems];
+        if (Array.isArray(player.trophies)) g.trophies = [...player.trophies];
+        break;
+      }
+    }
+    return;
+  }
   rec.score = Math.max(rec.score || 0, player.score || 0);
   rec.wood = Math.round(player.wood || 0);
   rec.coins = Math.round(player.coins || 0);
@@ -134,6 +158,7 @@ function loadHomeData(email) {
 }
 
 function saveHomeData(email, payload) {
+  if (!email || String(email).startsWith('guest:')) return;
   const hash = homeEmailHash(email);
   homePendingData.set(hash, payload);
   if (homeSaveTimers.has(hash)) return;
@@ -540,14 +565,48 @@ app.post('/api/auth/login', (req, res) => {
   });
 });
 
+app.post('/api/auth/guest', (req, res) => {
+  const rawName = sanitizeText((req.body && req.body.name) || '', 18);
+  const suffix = Math.floor(100 + Math.random() * 900);
+  const name = rawName || `Guest_${suffix}`;
+  const guestId = crypto.randomBytes(8).toString('hex');
+  const token = 'guest_' + crypto.randomBytes(20).toString('hex');
+  const record = {
+    isGuest: true,
+    email: `guest:${guestId}`,
+    name,
+    score: 0,
+    wood: 450,
+    coins: 250,
+    traps: 3,
+    medkits: 2,
+    outfit: 'default',
+    ownedItems: [],
+    trophies: [],
+    friends: [],
+    friendRequests: [],
+    clanTag: '',
+    createdAt: Date.now()
+  };
+  guestSessions.set(token, record);
+  // Keep guestSessions bounded if server runs for weeks
+  if (guestSessions.size > 4000) {
+    const oldest = guestSessions.keys().next().value;
+    if (oldest) guestSessions.delete(oldest);
+  }
+  return res.json({
+    token,
+    user: { email: record.email, name: record.name, score: 0, wood: 450, isGuest: true }
+  });
+});
+
 app.get('/api/auth/me', (req, res) => {
   const auth = String(req.headers.authorization || '');
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  const email = authTokens.get(token);
-  const record = email ? usersDb.get(email) : null;
+  const record = resolveUserByToken(token);
   if (!record) return res.status(401).json({ error: 'Session expired' });
   return res.json({
-    user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450 }
+    user: { email: record.email, name: record.name, score: record.score || 0, wood: record.wood ?? 450, isGuest: !!record.isGuest }
   });
 });
 
@@ -587,10 +646,9 @@ app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'th
 io.on('connection', (socket) => {
   socket.on('join', (payload) => {
     const token = payload && typeof payload.token === 'string' ? payload.token.trim() : '';
-    const email = authTokens.get(token);
-    const userRec = email ? usersDb.get(email) : null;
+    const userRec = resolveUserByToken(token);
     if (!userRec) {
-      socket.emit('authRequired', { error: 'Please sign in with your email to enter the forest.' });
+      socket.emit('authRequired', { error: 'Please sign in or play as Guest to enter the forest.' });
       return;
     }
 
@@ -659,13 +717,19 @@ io.on('connection', (socket) => {
 
   // === CLANS & FRIENDS SOCIAL EVENTS (Cross-Server Persistent!) ===
   socket.on('socialSync', () => {
-    const userRec = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    const rawRec = socket.data && socket.data.userRec;
+    const userRec = rawRec ? (usersDb.get(rawRec.email) || rawRec) : null;
     if (!userRec) return;
     socket.emit('socialState', buildSocialPayload(userRec, socket.data.realm, socket.id));
   });
 
   socket.on('friendAdd', (data) => {
-    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    const rawRec = socket.data && socket.data.userRec;
+    if (rawRec && rawRec.isGuest) {
+      socket.emit('socialState', { ...buildSocialPayload(rawRec, socket.data.realm, socket.id), error: 'Guest Mode cannot save permanent Friends — Sign Up free with an email to add Friends!' });
+      return;
+    }
+    const me = rawRec ? usersDb.get(rawRec.email) : null;
     if (!me || !data || !data.query) return;
     ensureUserSocialFields(me);
     const target = findUserByQuery(data.query);
@@ -764,7 +828,12 @@ io.on('connection', (socket) => {
   });
 
   socket.on('clanCreate', (data) => {
-    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    const rawRec = socket.data && socket.data.userRec;
+    if (rawRec && rawRec.isGuest) {
+      socket.emit('socialState', { ...buildSocialPayload(rawRec, socket.data.realm, socket.id), error: 'Sign Up free with an email to create or join a permanent Clan!' });
+      return;
+    }
+    const me = rawRec ? usersDb.get(rawRec.email) : null;
     if (!me || !data) return;
     ensureUserSocialFields(me);
     const tag = String(data.tag || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5);
@@ -802,7 +871,12 @@ io.on('connection', (socket) => {
   });
 
   socket.on('clanJoin', (data) => {
-    const me = socket.data && socket.data.userRec ? usersDb.get(socket.data.userRec.email) : null;
+    const rawRec = socket.data && socket.data.userRec;
+    if (rawRec && rawRec.isGuest) {
+      socket.emit('socialState', { ...buildSocialPayload(rawRec, socket.data.realm, socket.id), error: 'Sign Up free with an email to join a permanent Clan!' });
+      return;
+    }
+    const me = rawRec ? usersDb.get(rawRec.email) : null;
     if (!me || !data || !data.tag) return;
     ensureUserSocialFields(me);
     const tag = String(data.tag).trim().toUpperCase();

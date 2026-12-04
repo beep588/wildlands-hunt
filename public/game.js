@@ -6479,50 +6479,81 @@ function spawnFlyingArrow(start, end) {
   flyingArrows.push({ mesh: arrow, start: start.clone(), end: end.clone(), t: 0, duration: Math.max(0.06, Math.min(0.45, start.distanceTo(end) / 95)), stickTimer: 1.5 });
 }
 
-const particleGeo = new THREE.SphereGeometry(0.055, 6, 6);
-const bloodDecals = [];
-const bloodDecalGeo = new THREE.CircleGeometry(1, 14);
+const particleGeo = new THREE.SphereGeometry(0.055, 5, 5);
+const bloodDecalGeo = new THREE.CircleGeometry(1, 10);
 bloodDecalGeo.rotateX(-Math.PI / 2);
 
+// Zero-Lag GPU-Instanced Blood Trail Decals (1 Draw Call Total, Zero Mesh/Material Allocations!)
+const BLOOD_DECAL_MAX = 64;
+const bloodDecalPool = [];
+let bloodDecalCursor = 0;
+const _bloodDecalMat = new THREE.MeshBasicMaterial({ color: 0x6b0f12, transparent: true, opacity: 0.78, depthWrite: false });
+const bloodDecalInst = new THREE.InstancedMesh(bloodDecalGeo, _bloodDecalMat, BLOOD_DECAL_MAX);
+bloodDecalInst.frustumCulled = false;
+bloodDecalInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const _bloodDummy = new THREE.Object3D();
+const _bloodHideMat = new THREE.Matrix4().makeScale(0, 0, 0);
+for (let i = 0; i < BLOOD_DECAL_MAX; i++) {
+  bloodDecalPool.push({ active: false, x: 0, y: 0, z: 0, curR: 0, targetR: 0, life: 0 });
+  bloodDecalInst.setMatrixAt(i, _bloodHideMat);
+}
+bloodDecalInst.instanceMatrix.needsUpdate = true;
+scene.add(bloodDecalInst);
+
+// Zero-Lag GPU-Instanced Blood Spray Droplets (1 Draw Call Total, Zero GC Churn!)
+const BLOOD_SPRAY_MAX = 120;
+const bloodSprayPool = [];
+let bloodSprayCursor = 0;
+const _bloodSprayMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c });
+const bloodSprayInst = new THREE.InstancedMesh(particleGeo, _bloodSprayMat, BLOOD_SPRAY_MAX);
+bloodSprayInst.frustumCulled = false;
+bloodSprayInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+for (let i = 0; i < BLOOD_SPRAY_MAX; i++) {
+  bloodSprayPool.push({ active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), scale: 1, life: 0, maxLife: 0.6 });
+  bloodSprayInst.setMatrixAt(i, _bloodHideMat);
+}
+bloodSprayInst.instanceMatrix.needsUpdate = true;
+scene.add(bloodSprayInst);
+
 function spawnImpactBurst(point, colorHex) {
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 6; i++) {
     const p = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 }));
     p.position.copy(point);
     const vel = new THREE.Vector3((Math.random() - 0.5) * 5.2, 1.8 + Math.random() * 3.8, (Math.random() - 0.5) * 5.2);
     scene.add(p);
-    impactParticles.push({ mesh: p, vel, life: 0.45, maxLife: 0.45 });
+    impactParticles.push({ mesh: p, vel, life: 0.42, maxLife: 0.42 });
   }
 }
 
-function spawnBloodSpray(point, count = 18, speed = 6.5, dirVec = null) {
-  const shades = [0x991b1b, 0xb91c1c, 0xdc2626, 0x7f1d1d];
-  for (let i = 0; i < count; i++) {
-    const col = shades[i % shades.length];
-    const p = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.96 }));
-    p.scale.setScalar(0.75 + Math.random() * 1.15);
-    p.position.copy(point);
-    const vel = new THREE.Vector3(
+function spawnBloodSpray(point, count = 14, speed = 6.5, dirVec = null) {
+  const n = Math.min(10, Math.max(4, count));
+  for (let i = 0; i < n; i++) {
+    const bp = bloodSprayPool[bloodSprayCursor];
+    bloodSprayCursor = (bloodSprayCursor + 1) % BLOOD_SPRAY_MAX;
+    bp.pos.copy(point);
+    bp.vel.set(
       (Math.random() - 0.5) * speed + (dirVec ? dirVec.x * speed * 0.7 : 0),
       1.2 + Math.random() * speed * 0.65,
       (Math.random() - 0.5) * speed + (dirVec ? dirVec.z * speed * 0.7 : 0)
     );
-    scene.add(p);
-    impactParticles.push({ mesh: p, vel, life: 0.68, maxLife: 0.68, isBlood: true });
+    bp.scale = 0.75 + Math.random() * 1.1;
+    bp.life = 0.58;
+    bp.maxLife = 0.58;
+    bp.active = true;
   }
 }
 
 function spawnBloodDecal(x, z, targetRadius = 0.8) {
   if (T.isWater(x, z, 0.2)) return;
-  const mat = new THREE.MeshBasicMaterial({ color: 0x6b0f12, transparent: true, opacity: 0.82, depthWrite: false });
-  const decal = new THREE.Mesh(bloodDecalGeo, mat);
-  decal.position.set(x, T.getHeight(x, z) + 0.04, z);
-  decal.scale.set(0.25, 1, 0.25);
-  scene.add(decal);
-  bloodDecals.push({ mesh: decal, mat, curR: 0.25, targetR: targetRadius, life: 45, maxLife: 45 });
-  while (bloodDecals.length > 90) {
-    const old = bloodDecals.shift();
-    scene.remove(old.mesh); old.mat.dispose();
-  }
+  const slot = bloodDecalPool[bloodDecalCursor];
+  bloodDecalCursor = (bloodDecalCursor + 1) % BLOOD_DECAL_MAX;
+  slot.x = x;
+  slot.y = T.getHeight(x, z) + 0.04;
+  slot.z = z;
+  slot.curR = 0.25;
+  slot.targetR = targetRadius;
+  slot.life = 28;
+  slot.active = true;
 }
 
 // ============================================================================
@@ -7296,7 +7327,8 @@ function setAuthMode(mode) {
 function applySignedInUI(user) {
   authUser = user;
   signedInNameEl.textContent = user.name;
-  signedInEmailEl.textContent = user.email;
+  signedInEmailEl.textContent = user.isGuest ? 'Guest Mode • Progress not saved' : user.email;
+  if (signoutBtn) signoutBtn.textContent = user.isGuest ? 'Sign Up / Sign In' : 'Sign Out';
   signedInBar.classList.remove('hidden');
   authSection.classList.add('hidden');
   if (modeChooserEl) modeChooserEl.classList.remove('hidden');
@@ -7359,6 +7391,35 @@ authForm.addEventListener('submit', async (e) => {
     authSubmitBtn.disabled = false;
   }
 });
+
+const guestPlayBtn = document.getElementById('guest-play-btn');
+if (guestPlayBtn) {
+  guestPlayBtn.addEventListener('click', async () => {
+    showAuthError('');
+    sound.init();
+    guestPlayBtn.disabled = true;
+    try {
+      const name = (nameInput && nameInput.value || '').trim();
+      const resp = await fetch('/api/auth/guest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.token) {
+        showAuthError(data.error || 'Could not start Guest session.');
+        return;
+      }
+      authToken = data.token;
+      localStorage.setItem('wildlands_token', authToken);
+      applySignedInUI(data.user);
+    } catch (_) {
+      showAuthError('Could not reach server. Please try again.');
+    } finally {
+      guestPlayBtn.disabled = false;
+    }
+  });
+}
 
 if (enterPublicBtn) {
   enterPublicBtn.addEventListener('click', () => {
@@ -9483,29 +9544,76 @@ function animate() {
   }
   for (const animal of animalsMap.values()) {
     animateAnimal(animal, dt);
-    // Wounded animals leave a crimson blood trail on the forest floor!
+    // Wounded animals leave a lightweight instanced crimson blood trail when within 90m!
     if (animal.bleeding && animal.state !== 'dead' && animal.species !== 'eagle' && animal.speed > 0.8) {
       animal.dripTimer = (animal.dripTimer || 0) - dt;
       if (animal.dripTimer <= 0) {
-        animal.dripTimer = 0.38;
-        spawnBloodDecal(animal.mesh.position.x, animal.mesh.position.z, 0.34 + Math.random() * 0.24);
+        animal.dripTimer = 0.75;
+        const dxB = animal.mesh.position.x - state.pos.x;
+        const dzB = animal.mesh.position.z - state.pos.z;
+        if (dxB * dxB + dzB * dzB <= 90 * 90) {
+          spawnBloodDecal(animal.mesh.position.x, animal.mesh.position.z, 0.34 + Math.random() * 0.22);
+        }
       }
     }
   }
 
-  for (let i = bloodDecals.length - 1; i >= 0; i--) {
-    const bd = bloodDecals[i];
+  // Update GPU-instanced Blood Trails (1 draw call, zero lag!)
+  let bloodDecalsDirty = false;
+  for (let i = 0; i < BLOOD_DECAL_MAX; i++) {
+    const bd = bloodDecalPool[i];
+    if (!bd.active) continue;
     bd.life -= dt;
+    if (bd.life <= 0) {
+      bd.active = false;
+      bloodDecalInst.setMatrixAt(i, _bloodHideMat);
+      bloodDecalsDirty = true;
+      continue;
+    }
+    let rScale = bd.curR;
+    let changed = false;
     if (bd.curR < bd.targetR) {
       bd.curR = Math.min(bd.targetR, bd.curR + dt * 1.4);
-      bd.mesh.scale.set(bd.curR, 1, bd.curR);
+      rScale = bd.curR;
+      changed = true;
     }
-    if (bd.life <= 0) {
-      scene.remove(bd.mesh); bd.mat.dispose(); bloodDecals.splice(i, 1);
-    } else if (bd.life < 6) {
-      bd.mat.opacity = (bd.life / 6) * 0.82;
+    if (bd.life < 4) {
+      rScale = bd.curR * (bd.life / 4);
+      changed = true;
+    }
+    if (changed) {
+      _bloodDummy.position.set(bd.x, bd.y, bd.z);
+      _bloodDummy.rotation.set(0, 0, 0);
+      _bloodDummy.scale.set(rScale, 1, rScale);
+      _bloodDummy.updateMatrix();
+      bloodDecalInst.setMatrixAt(i, _bloodDummy.matrix);
+      bloodDecalsDirty = true;
     }
   }
+  if (bloodDecalsDirty) bloodDecalInst.instanceMatrix.needsUpdate = true;
+
+  // Update GPU-instanced Blood Spray Droplets (1 draw call, zero lag!)
+  let bloodSprayDirty = false;
+  for (let i = 0; i < BLOOD_SPRAY_MAX; i++) {
+    const bp = bloodSprayPool[i];
+    if (!bp.active) continue;
+    bloodSprayDirty = true;
+    bp.life -= dt;
+    if (bp.life <= 0) {
+      bp.active = false;
+      bloodSprayInst.setMatrixAt(i, _bloodHideMat);
+      continue;
+    }
+    bp.vel.y -= 13.5 * dt;
+    bp.pos.addScaledVector(bp.vel, dt);
+    const sc = bp.scale * (bp.life / bp.maxLife);
+    _bloodDummy.position.copy(bp.pos);
+    _bloodDummy.rotation.set(0, 0, 0);
+    _bloodDummy.scale.setScalar(sc);
+    _bloodDummy.updateMatrix();
+    bloodSprayInst.setMatrixAt(i, _bloodDummy.matrix);
+  }
+  if (bloodSprayDirty) bloodSprayInst.instanceMatrix.needsUpdate = true;
 
   for (let i = tracers.length - 1; i >= 0; i--) {
     const tr = tracers[i]; tr.life -= dt;
