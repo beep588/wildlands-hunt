@@ -47,6 +47,9 @@ function createRealm(config, shared) {
   function addPlayerScore(player, pts) {
     if (!player || !pts) return;
     player.score = (player.score || 0) + pts;
+    if (player.score >= 5000 && Array.isArray(player.ownedItems) && !player.ownedItems.includes('bolt200_unlocked')) {
+      player.ownedItems.push('bolt200_unlocked');
+    }
     if (realmMode === 'public') {
       player.dailyScore = (player.dailyScore || 0) + pts;
       const key = player.email || player.id;
@@ -1159,7 +1162,11 @@ function serializeAnimalFull(a) {
 
 const VIP_BOLT200_EMAILS = new Set(['kyleeerie588@gmail.com', 'kaiwery588@gmail.com']);
 function hasBolt200Unlocked(p) {
-  return !!p && ((p.score || 0) >= 5000 || VIP_BOLT200_EMAILS.has(String(p.email || '').trim().toLowerCase()));
+  return !!p && (
+    (p.score || 0) >= 5000 ||
+    (Array.isArray(p.ownedItems) && p.ownedItems.includes('bolt200_unlocked')) ||
+    VIP_BOLT200_EMAILS.has(String(p.email || '').trim().toLowerCase())
+  );
 }
 
 function serializePlayer(p) {
@@ -2331,7 +2338,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       ownedItems: Array.isArray(userRec.ownedItems) ? [...userRec.ownedItems] : [],
       trophies: Array.isArray(userRec.trophies) ? [...userRec.trophies] : [],
       wood: userRec.wood ?? 450,
-      score: userRec.score || 0,
+      score: 0, // Points start fresh each session; all items, coins, wood, outfits, trophies & Home Land stay saved!
       dailyScore: realmMode === 'public' ? ((dailyScores.get(userRec.email) && dailyScores.get(userRec.email).dailyScore) || 0) : 0,
       streak: 0,
       pvpKills: 0, deaths: 0, spawnShieldUntil: Date.now() + 4000,

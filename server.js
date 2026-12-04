@@ -100,7 +100,7 @@ function normalizeVaultCore(rec) {
     name: sanitizeText(rec.name || 'Hunter', 18) || 'Hunter',
     salt: String(rec.salt || ''),
     hash: String(rec.hash || ''),
-    score: Math.max(0, Math.round(Number(rec.score) || 0)),
+    score: 0, // Points start fresh each session; all items, coins, wood, outfits, trophies & Home Land stay saved!
     wood: Math.max(0, Math.round(Number(rec.wood ?? 450))),
     coins: Math.max(0, Math.round(Number(rec.coins ?? 250))),
     traps: Math.max(0, Math.round(Number(rec.traps ?? 3))),
@@ -237,7 +237,8 @@ function persistPlayerProgress(player) {
     }
     return;
   }
-  rec.score = Math.max(rec.score || 0, player.score || 0);
+  // Points don't need to save; persist all inventory, coins, wood, outfits, upgrades & trophies!
+  rec.score = 0;
   rec.wood = Math.round(player.wood || 0);
   rec.coins = Math.round(player.coins || 0);
   rec.traps = Math.max(0, Math.round(player.traps ?? 3));
