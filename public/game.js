@@ -288,6 +288,27 @@ class SoundEngine {
     this.playNoiseBurst({ buf: 'pink', startOffset: 0.21, duration: 0.045, filterType: 'bandpass', freqStart: 2500, freqEnd: 1200, q: 3.5, gainPeak: 0.085, attack: 0.002 });
   }
 
+  playBolt200Volley(distance = 0) {
+    if (!this.ctx || !this.whiteBuf) return;
+    const atten = Math.max(0.06, 1 / (1 + distance * 0.024));
+    // Heavy rotary cannon pneumatic punch + cascading 200-bolt steel whoosh storm!
+    this.playNoiseBurst({ buf: 'brown', duration: 0.36, filterType: 'lowpass', freqStart: 210, freqEnd: 46, q: 1.1, gainPeak: 0.95 * atten, attack: 0.002, reverbAmt: 0.7 });
+    for (let i = 0; i < 8; i++) {
+      this.playNoiseBurst({
+        buf: i % 2 === 0 ? 'white' : 'pink',
+        startOffset: i * 0.032,
+        duration: 0.085,
+        filterType: 'bandpass',
+        freqStart: 2400 + i * 260,
+        freqEnd: 950,
+        q: 2.8,
+        gainPeak: 0.22 * atten,
+        attack: 0.003,
+        reverbAmt: 0.55
+      });
+    }
+  }
+
   playSplash(big = false) {
     if (!this.ctx || !this.pinkBuf) return;
     const now = this.ctx.currentTime;
@@ -3968,7 +3989,126 @@ const clouds = [];
 }
 
 // ============================================================================
-// First-Person Viewmodels (6 Items!) & 3D Fishing Bobber + Line
+// APEX 200-BOLT VOLLEY (5,000+ Points Legendary Rotary Bolt Launcher!)
+// ============================================================================
+function buildBolt200Mesh() {
+  const g = new THREE.Group();
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.34, metalness: 0.85 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.24, metalness: 0.9, emissive: 0x78350f, emissiveIntensity: 0.25 });
+  const walnutMat = new THREE.MeshStandardMaterial({ color: 0x5c361d, roughness: 0.72 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+  // Heavy engraved stock & receiver
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.095, 0.32), walnutMat);
+  stock.position.set(0, -0.025, 0.18);
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.095, 0.36), darkMetal);
+  receiver.position.set(0, 0.01, -0.06);
+  const goldRail = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.016, 0.34), goldMat);
+  goldRail.position.set(0, 0.062, -0.07);
+
+  // Twin side rotary bolt drums (holding 200 steel bolts!)
+  const drumGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.075, 16);
+  drumGeo.rotateZ(Math.PI / 2);
+  const leftDrum = new THREE.Mesh(drumGeo, darkMetal);
+  leftDrum.position.set(-0.082, -0.025, -0.1);
+  const rightDrum = new THREE.Mesh(drumGeo, darkMetal);
+  rightDrum.position.set(0.082, -0.025, -0.1);
+  const capGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.082, 14);
+  capGeo.rotateZ(Math.PI / 2);
+  const leftCap = new THREE.Mesh(capGeo, goldMat);
+  leftCap.position.set(-0.082, -0.025, -0.1);
+  const rightCap = new THREE.Mesh(capGeo, goldMat);
+  rightCap.position.set(0.082, -0.025, -0.1);
+
+  // Rotating 6-barrel golden-steel cluster!
+  const barrelSpinGroup = new THREE.Group();
+  barrelSpinGroup.position.set(0, 0.012, -0.44);
+  const tubeGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.46, 8);
+  tubeGeo.rotateX(Math.PI / 2);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const tube = new THREE.Mesh(tubeGeo, i % 2 === 0 ? goldMat : darkMetal);
+    tube.position.set(Math.cos(a) * 0.032, Math.sin(a) * 0.032, 0);
+    barrelSpinGroup.add(tube);
+  }
+  const clampRingGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.022, 16);
+  clampRingGeo.rotateX(Math.PI / 2);
+  const ring1 = new THREE.Mesh(clampRingGeo, goldMat); ring1.position.z = -0.14;
+  const ring2 = new THREE.Mesh(clampRingGeo, darkMetal); ring2.position.z = 0.1;
+  barrelSpinGroup.add(ring1, ring2);
+
+  // Reflex holo sight ring
+  const sightFrame = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.004, 8, 18), goldMat);
+  sightFrame.position.set(0, 0.095, -0.06);
+  const sightDot = new THREE.Mesh(new THREE.SphereGeometry(0.0032, 6, 6), glowMat);
+  sightDot.position.set(0, 0.095, -0.06);
+
+  // Muzzle flash star
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0, depthWrite: false });
+  const flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), flashMat);
+  flashMesh.position.set(0, 0.012, -0.7);
+
+  g.add(stock, receiver, goldRail, leftDrum, rightDrum, leftCap, rightCap, barrelSpinGroup, sightFrame, sightDot, flashMesh);
+  g.userData = { muzzleZ: -0.7, barrelSpinGroup, flashMat, flashMesh };
+  return g;
+}
+
+// GPU-Instanced 400-Bolt Pool (1 Draw Call = Zero Freeze when unleashing 200 bolts at once!)
+const BOLT_POOL_MAX = 400;
+const boltPool = [];
+let boltPoolCursor = 0;
+const _boltGeo = new THREE.CylinderGeometry(0.018, 0.008, 1.35, 5);
+_boltGeo.rotateX(Math.PI / 2);
+const _boltMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+const boltVolleyInst = new THREE.InstancedMesh(_boltGeo, _boltMat, BOLT_POOL_MAX);
+boltVolleyInst.frustumCulled = false;
+boltVolleyInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const _boltDummy = new THREE.Object3D();
+const _boltHideMat = new THREE.Matrix4().makeScale(0, 0, 0);
+for (let i = 0; i < BOLT_POOL_MAX; i++) {
+  boltPool.push({ active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, stuck: false });
+  boltVolleyInst.setMatrixAt(i, _boltHideMat);
+}
+boltVolleyInst.instanceMatrix.needsUpdate = true;
+scene.add(boltVolleyInst);
+
+const _boltUp = new THREE.Vector3(0, 1, 0);
+const _boltRight = new THREE.Vector3();
+const _boltRealUp = new THREE.Vector3();
+const _boltDir = new THREE.Vector3();
+const _boltLook = new THREE.Vector3();
+
+function spawnBolt200Volley(origin, baseDir, spreadRad = 0.095) {
+  _boltDir.copy(baseDir).normalize();
+  _boltRight.crossVectors(_boltDir, _boltUp);
+  if (_boltRight.lengthSq() < 0.001) _boltRight.set(1, 0, 0);
+  else _boltRight.normalize();
+  _boltRealUp.crossVectors(_boltRight, _boltDir).normalize();
+
+  for (let i = 0; i < 200; i++) {
+    const b = boltPool[boltPoolCursor];
+    boltPoolCursor = (boltPoolCursor + 1) % BOLT_POOL_MAX;
+    const ang = Math.random() * Math.PI * 2;
+    const rad = Math.sqrt(Math.random()) * spreadRad;
+    const sx = Math.cos(ang) * rad;
+    const sy = Math.sin(ang) * rad;
+    const spd = 115 + Math.random() * 55;
+    b.pos.copy(origin)
+      .addScaledVector(_boltRight, (Math.random() - 0.5) * 0.14)
+      .addScaledVector(_boltRealUp, (Math.random() - 0.5) * 0.14);
+    b.vel.copy(_boltDir)
+      .addScaledVector(_boltRight, sx)
+      .addScaledVector(_boltRealUp, sy)
+      .normalize()
+      .multiplyScalar(spd);
+    b.life = 1.65 + Math.random() * 0.65;
+    b.stuck = false;
+    b.active = true;
+  }
+}
+
+// ============================================================================
+// First-Person Viewmodels (9 Items!) & 3D Fishing Bobber + Line
 // ============================================================================
 const fpWeaponHolder = new THREE.Group();
 const fpModels = {
@@ -3979,7 +4119,8 @@ const fpModels = {
   repeater: buildRepeaterMesh(),
   fishing_rod: buildFishingRodMesh(),
   hammer: buildHammerMesh(),
-  camera: buildCameraMesh()
+  camera: buildCameraMesh(),
+  bolt200: buildBolt200Mesh()
 };
 Object.entries(fpModels).forEach(([k, m]) => {
   m.visible = k === 'rifle';
@@ -4039,7 +4180,8 @@ const WEAPONS = {
   repeater: { name: 'LEVER-ACTION CARBINE', maxAmmo: 8, reloadTime: 1.7, cooldown: 0.28, pipClass: '', scopeFov: 44 },
   fishing_rod: { name: 'EMERALD FISHING ROD', maxAmmo: 1, reloadTime: 0.5, cooldown: 0.4, pipClass: 'rod', scopeFov: 64 },
   hammer: { name: 'CABIN BUILDER HAMMER', maxAmmo: 1, reloadTime: 0.3, cooldown: 0.28, pipClass: 'rod', scopeFov: 70 },
-  camera: { name: 'WILDLIFE DSLR CAMERA', maxAmmo: 1, reloadTime: 0.3, cooldown: 0.5, pipClass: 'rod', scopeFov: 26 }
+  camera: { name: 'WILDLIFE DSLR CAMERA', maxAmmo: 1, reloadTime: 0.3, cooldown: 0.5, pipClass: 'rod', scopeFov: 26 },
+  bolt200: { name: 'APEX 200-BOLT VOLLEY', maxAmmo: 3, reloadTime: 2.3, cooldown: 0.8, pipClass: 'sniper', scopeFov: 42, unlockScore: 5000 }
 };
 
 const isEmbedded = window.self !== window.top;
@@ -4057,7 +4199,8 @@ const state = {
 
   weapon: 'rifle',
   lastCombatWeapon: 'rifle',
-  ammoByWeapon: { rifle: 5, shotgun: 2, bow: 99, sniper: 3, repeater: 8, fishing_rod: 1, hammer: 1, camera: 1 },
+  ammoByWeapon: { rifle: 5, shotgun: 2, bow: 99, sniper: 3, repeater: 8, fishing_rod: 1, hammer: 1, camera: 1, bolt200: 3 },
+  score: 0, bolt200Unlocked: false, bolt200Spin: 0,
   aiming: false, aimFactor: 0,
   reloading: false, reloadTimer: 0,
   shotCooldown: 0, callCooldown: 0,
@@ -4489,8 +4632,30 @@ function cancelFishing() {
   }
 }
 
+function updateBolt200UnlockUI(newScore, announce = true) {
+  if (typeof newScore === 'number') state.score = newScore;
+  const unlocked = (state.score || 0) >= 5000;
+  const slotEl = document.getElementById('bolt200-slot');
+  if (slotEl) {
+    slotEl.classList.toggle('locked', !unlocked);
+    slotEl.innerHTML = unlocked ? '<kbd>9</kbd>⚡200' : '<kbd>9</kbd>🔒5K';
+  }
+  if (unlocked && !state.bolt200Unlocked) {
+    state.bolt200Unlocked = true;
+    if (announce && state.joined) {
+      sound.playChestOpen();
+      showScorePopup('⚡ UNLOCKED: APEX 200-BOLT VOLLEY! Press [9] to unleash 200 bolts!');
+    }
+  }
+}
+
 function switchWeapon(w) {
   if (!WEAPONS[w] || state.weapon === w) return;
+  const unlockReq = WEAPONS[w].unlockScore;
+  if (unlockReq && (state.score || 0) < unlockReq) {
+    showScorePopup(`🔒 LOCKED — Reach ${unlockReq.toLocaleString()}+ Points for APEX 200-BOLT VOLLEY! (${Math.round(state.score || 0).toLocaleString()} pts)`);
+    return;
+  }
   if (state.weapon === 'fishing_rod') cancelFishing();
   if (state.weapon !== 'hammer') state.lastCombatWeapon = state.weapon;
   state.weapon = w;
@@ -4579,6 +4744,8 @@ function appendChatMessage(msg) {
 
 function renderLeaderboard(list) {
   lbListEl.innerHTML = '';
+  const selfEntry = list.find(e => e.id === state.selfId);
+  if (selfEntry && typeof selfEntry.score === 'number') updateBolt200UnlockUI(selfEntry.score, true);
   if (state.currentServer) {
     state.currentServer.online = list.length;
     updateServerPillUI();
@@ -5027,6 +5194,8 @@ socket.on('worldInit', (data) => {
   scene.add(localAvatar);
 
   state.coins = typeof data.self.coins === 'number' ? data.self.coins : 250;
+  state.score = typeof data.self.score === 'number' ? data.self.score : 0;
+  updateBolt200UnlockUI(state.score, false);
   state.outfit = data.self.outfit || 'default';
   state.ownedItems = Array.isArray(data.ownedItems) ? data.ownedItems : [];
   state.shopItems = Array.isArray(data.shopItems) ? data.shopItems : [];
@@ -5279,10 +5448,15 @@ socket.on('bulletFired', (evt) => {
   const end = new THREE.Vector3(evt.endPoint.x, evt.endPoint.y, evt.endPoint.z);
   if (evt.weapon !== 'bow') radarPings.push({ x: start.x, z: start.z, color: '#fbbf24', life: 1.4, maxLife: 1.4 });
   if (evt.shooterId !== state.selfId) {
-    sound.playGunshot(start.distanceTo(state.pos), evt.weapon || 'rifle');
-    if (evt.pellets && evt.pellets.length) evt.pellets.forEach(pt => spawnTracer(start, new THREE.Vector3(pt.x, pt.y, pt.z), 0xffcc66));
-    else if (evt.weapon === 'bow') spawnFlyingArrow(start, end);
-    else spawnTracer(start, end, evt.weapon === 'sniper' ? 0xfb923c : 0xffe58f);
+    if (evt.weapon === 'bolt200') {
+      sound.playBolt200Volley(start.distanceTo(state.pos));
+      spawnBolt200Volley(start, end.clone().sub(start).normalize(), 0.09);
+    } else {
+      sound.playGunshot(start.distanceTo(state.pos), evt.weapon || 'rifle');
+      if (evt.pellets && evt.pellets.length) evt.pellets.forEach(pt => spawnTracer(start, new THREE.Vector3(pt.x, pt.y, pt.z), 0xffcc66));
+      else if (evt.weapon === 'bow') spawnFlyingArrow(start, end);
+      else spawnTracer(start, end, evt.weapon === 'sniper' ? 0xfb923c : 0xffe58f);
+    }
     if (evt.hitKind !== 'none') spawnImpactBurst(end, evt.hitKind === 'animal' ? 0xdc2626 : 0xd6c7a1);
   }
 });
@@ -6295,6 +6469,48 @@ function fireWeapon(drawPower = 1.0) {
       else if (r.hitTerrain) { anyTerrain = true; if (i % 2 === 0) spawnImpactBurst(r.endPoint, 0xd6c7a1); }
     }
     socket.emit('playerShoot', { weapon: 'shotgun', origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z }, endPoint: { x: firstEnd.x, y: firstEnd.y, z: firstEnd.z }, pellets, hits, hitPlayerId, hitOutlawId, isHeadshot: pvpHead, hitTerrain: anyTerrain });
+  } else if (state.weapon === 'bolt200') {
+    state.recoilPitch += 0.075; state.recoilZ = 0.19; state.muzzleFlashTimer = 0.12;
+    state.bolt200Spin = 1.0;
+    state.cameraShake = Math.max(state.cameraShake, 0.35);
+    sound.playBolt200Volley(0);
+    spawnGunSmoke(muzzleOrigin);
+    const centerRay = castRayForShot(0, 0, 220);
+    const spreadRad = state.aiming ? 0.065 : 0.11;
+    spawnBolt200Volley(muzzleOrigin, centerRay.dir, spreadRad);
+    const hits = [];
+    const hitAnimalSet = new Set();
+    let anyTerrain = false, hitPlayerId = null, hitOutlawId = null, pvpHead = false;
+    let triggeredBarrel = null, triggeredTarget = false;
+    // 12 fast spread hit-rays across the 200-bolt cone (zero lag, hits multiple targets!)
+    const offsets = [
+      [0, 0], [0.025, 0], [-0.025, 0], [0, 0.025], [0, -0.025],
+      [0.045, 0.032], [-0.045, 0.032], [0.045, -0.032], [-0.045, -0.032],
+      [0.068, 0], [-0.068, 0], [0, 0.055]
+    ];
+    for (let i = 0; i < offsets.length; i++) {
+      const r = i === 0 ? centerRay : castRayForShot(offsets[i][0] * (state.aiming ? 0.65 : 1), offsets[i][1] * (state.aiming ? 0.65 : 1), 210);
+      if (r.hitBarrelId && triggeredBarrel !== r.hitBarrelId) { triggeredBarrel = r.hitBarrelId; handleWorldPropShot(r); }
+      else if (typeof r.hitMigIdx === 'number' || r.hitClayId) { handleWorldPropShot(r); }
+      else if (r.hitTargetIdx !== null && !triggeredTarget) { triggeredTarget = true; handleWorldPropShot(r); }
+      else if (r.hitPlayerId) { hitPlayerId = r.hitPlayerId; pvpHead = pvpHead || r.isHeadshot; spawnBloodSpray(r.endPoint, 20, 8.0, r.dir); }
+      else if (r.hitOutlawId) { hitOutlawId = r.hitOutlawId; pvpHead = pvpHead || r.isHeadshot; spawnBloodSpray(r.endPoint, 20, 8.0, r.dir); }
+      else if (r.hitAnimalId && !hitAnimalSet.has(r.hitAnimalId)) {
+        hitAnimalSet.add(r.hitAnimalId);
+        hits.push({ animalId: r.hitAnimalId, isHeadshot: r.isHeadshot, point: { x: r.endPoint.x, y: r.endPoint.y, z: r.endPoint.z } });
+        spawnBloodSpray(r.endPoint, 20, 8.2, r.dir);
+      } else if (r.hitTerrain) {
+        anyTerrain = true;
+        if (i % 3 === 0) spawnImpactBurst(r.endPoint, 0xfde047);
+      }
+    }
+    socket.emit('playerShoot', {
+      weapon: 'bolt200',
+      origin: { x: muzzleOrigin.x, y: muzzleOrigin.y, z: muzzleOrigin.z },
+      dir: { x: centerRay.dir.x, y: centerRay.dir.y, z: centerRay.dir.z },
+      endPoint: { x: centerRay.endPoint.x, y: centerRay.endPoint.y, z: centerRay.endPoint.z },
+      hits, hitPlayerId, hitOutlawId, isHeadshot: pvpHead, hitTerrain: anyTerrain
+    });
   } else if (state.weapon === 'bow') {
     state.recoilPitch += 0.015; state.recoilZ = 0.05;
     sound.playGunshot(0, 'bow');
@@ -6551,7 +6767,9 @@ window.addEventListener('wheel', (e) => {
     cycleBuildPiece(e.deltaY > 0 ? 1 : -1);
     return;
   }
-  const order = ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer', 'camera'];
+  const order = (state.score || 0) >= 5000
+    ? ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer', 'camera', 'bolt200']
+    : ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer', 'camera'];
   const next = (order.indexOf(state.weapon) + (e.deltaY > 0 ? 1 : -1) + order.length) % order.length;
   switchWeapon(order[next]);
 });
@@ -6582,6 +6800,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'Digit6') switchWeapon('fishing_rod');
   else if (e.code === 'Digit7') switchWeapon('hammer');
   else if (e.code === 'Digit8') switchWeapon('camera');
+  else if (e.code === 'Digit9') switchWeapon('bolt200');
   else if (e.code === 'KeyB') switchWeapon(state.weapon === 'hammer' ? (state.lastCombatWeapon || 'rifle') : 'hammer');
   else if (e.code === 'KeyE') tryChopTree();
   else if (e.code === 'KeyM') socket.emit('switchMap', {});
@@ -8265,16 +8484,21 @@ function animate() {
         fpModels.rifle.userData.boltPivot.position.z = 0.04 + lift * 0.06;
       }
 
+      if (state.bolt200Spin > 0 && fpModels.bolt200 && fpModels.bolt200.userData.barrelSpinGroup) {
+        state.bolt200Spin = Math.max(0, state.bolt200Spin - dt * 1.15);
+        fpModels.bolt200.userData.barrelSpinGroup.rotation.z += dt * (4 + state.bolt200Spin * 36);
+      }
+
       const activeGun = fpModels[state.weapon];
       if (state.muzzleFlashTimer > 0 && activeGun.userData.flashMat) {
         state.muzzleFlashTimer -= dt;
         const f = Math.max(0, state.muzzleFlashTimer / 0.08);
-        activeGun.userData.flashMat.opacity = f;
-        activeGun.userData.flashMesh.scale.setScalar(0.8 + f * 1.2);
+        activeGun.userData.flashMat.opacity = Math.min(1, f);
+        activeGun.userData.flashMesh.scale.setScalar(0.8 + Math.min(1.5, f * 1.2));
         activeGun.userData.flashMesh.rotation.z += dt * 25;
-        muzzlePointLight.intensity = f * 4.5;
+        muzzlePointLight.intensity = Math.min(5.5, f * 4.5);
       } else {
-        ['rifle', 'shotgun', 'sniper', 'repeater'].forEach(k => { if (fpModels[k].userData.flashMat) fpModels[k].userData.flashMat.opacity = 0; });
+        ['rifle', 'shotgun', 'sniper', 'repeater', 'bolt200'].forEach(k => { if (fpModels[k] && fpModels[k].userData.flashMat) fpModels[k].userData.flashMat.opacity = 0; });
         muzzlePointLight.intensity = 0;
       }
     } else {
@@ -8462,6 +8686,37 @@ function animate() {
       if (ar.stickTimer <= 0) { scene.remove(ar.mesh); flyingArrows.splice(i, 1); }
     }
   }
+  // Animate GPU-Instanced 200-Bolt Volley Pool (1 Draw Call, Zero Lag!)
+  let boltsDirty = false;
+  for (let i = 0; i < BOLT_POOL_MAX; i++) {
+    const b = boltPool[i];
+    if (!b.active) continue;
+    boltsDirty = true;
+    b.life -= dt;
+    if (b.life <= 0) {
+      b.active = false;
+      boltVolleyInst.setMatrixAt(i, _boltHideMat);
+      continue;
+    }
+    if (!b.stuck) {
+      b.vel.y -= 16.5 * dt;
+      b.pos.addScaledVector(b.vel, dt);
+      const gY = T.getHeight(b.pos.x, b.pos.z);
+      if (b.pos.y <= gY) {
+        b.pos.y = gY;
+        b.stuck = true;
+        b.life = Math.min(b.life, 0.75);
+      }
+      _boltDummy.position.copy(b.pos);
+      _boltLook.copy(b.pos).add(b.vel);
+      _boltDummy.lookAt(_boltLook);
+      _boltDummy.scale.setScalar(1);
+      _boltDummy.updateMatrix();
+      boltVolleyInst.setMatrixAt(i, _boltDummy.matrix);
+    }
+  }
+  if (boltsDirty) boltVolleyInst.instanceMatrix.needsUpdate = true;
+
   for (let i = impactParticles.length - 1; i >= 0; i--) {
     const ip = impactParticles[i]; ip.life -= dt;
     if (ip.life <= 0) { scene.remove(ip.mesh); ip.mesh.material.dispose(); impactParticles.splice(i, 1); }

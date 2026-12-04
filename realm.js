@@ -1087,6 +1087,8 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
   } else if (weapon === 'bow') {
     const pwr = clamp(Number(drawPower) || 0.7, 0.35, 1.0);
     damage = Math.round((isHeadshot ? 145 : 88) * pwr);
+  } else if (weapon === 'bolt200') {
+    damage = isHeadshot ? 360 : 240;
   }
 
   if (Array.isArray(player.ownedItems) && player.ownedItems.includes('hollow_point')) {
@@ -1227,6 +1229,8 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     player.crouching = !!data.crouching;
     if (['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'fishing_rod', 'hammer', 'camera'].includes(data.weapon)) {
       player.weapon = data.weapon;
+    } else if (data.weapon === 'bolt200' && (player.score || 0) >= 5000) {
+      player.weapon = 'bolt200';
     }
   };
 
@@ -1485,8 +1489,12 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     const player = players.get(socket.id);
     if (!player || !data) return;
 
-    const weapon = ['rifle', 'shotgun', 'bow', 'sniper', 'repeater'].includes(data.weapon) ? data.weapon : 'rifle';
-    const minCd = weapon === 'repeater' ? 230 : (weapon === 'shotgun' ? 320 : (weapon === 'bow' ? 380 : (weapon === 'sniper' ? 950 : 500)));
+    if (data.weapon === 'bolt200' && (player.score || 0) < 5000) {
+      socket.emit('buildFeedback', { ok: false, message: '🔒 APEX 200-BOLT VOLLEY requires 5,000+ Points to unlock!' });
+      return;
+    }
+    const weapon = ['rifle', 'shotgun', 'bow', 'sniper', 'repeater', 'bolt200'].includes(data.weapon) ? data.weapon : 'rifle';
+    const minCd = weapon === 'repeater' ? 230 : (weapon === 'shotgun' ? 320 : (weapon === 'bow' ? 380 : (weapon === 'bolt200' ? 700 : (weapon === 'sniper' ? 950 : 500))));
     const now = Date.now();
     if (now - player.lastShotAt < minCd) return;
     player.lastShotAt = now;
@@ -1498,7 +1506,7 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
       z: origin.z + (data.dir ? data.dir.z * 160 : -160)
     };
 
-    const noiseMult = weapon === 'bow' ? 0.0 : (weapon === 'sniper' ? 1.45 : (weapon === 'shotgun' ? 1.15 : 1.0));
+    const noiseMult = weapon === 'bow' ? 0.0 : (weapon === 'sniper' ? 1.45 : (weapon === 'bolt200' ? 1.35 : (weapon === 'shotgun' ? 1.15 : 1.0)));
     alertWildlifeFromGunshot(origin.x, origin.z, player.id, noiseMult);
 
     // 1. Check PvP Player Hit!
@@ -1512,14 +1520,15 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
         socket.emit('buildFeedback', { ok: false, message: 'Camp Safe Zone / Spawn Protection — Step outside camp for PvP!' });
       } else {
         const hitDist = Math.hypot((endPoint.x || victim.x) - victim.x, (endPoint.z || victim.z) - victim.z);
-        if (hitDist <= 4.5) {
+        if (hitDist <= 5.5) {
           anyHit = true;
           const isHeadshot = !!data.isHeadshot;
-          const pvpDmg = weapon === 'sniper' ? (isHeadshot ? 100 : 75)
-            : weapon === 'rifle' ? (isHeadshot ? 100 : 48)
-              : weapon === 'shotgun' ? Math.round(clamp(1.15 - dist / 42, 0.25, 1.0) * (isHeadshot ? 105 : 82))
-                : weapon === 'bow' ? (isHeadshot ? 95 : 55)
-                  : (isHeadshot ? 78 : 35);
+          const pvpDmg = weapon === 'bolt200' ? 100
+            : weapon === 'sniper' ? (isHeadshot ? 100 : 75)
+              : weapon === 'rifle' ? (isHeadshot ? 100 : 48)
+                : weapon === 'shotgun' ? Math.round(clamp(1.15 - dist / 42, 0.25, 1.0) * (isHeadshot ? 105 : 82))
+                  : weapon === 'bow' ? (isHeadshot ? 95 : 55)
+                    : (isHeadshot ? 78 : 35);
 
           victim.hp = Math.max(0, victim.hp - pvpDmg);
           victim.lastDamagedAt = now;
@@ -1597,8 +1606,9 @@ function applyAnimalDamage(player, socket, hitAnimal, weapon, isHeadshot, drawPo
     }
 
     // 3. Check Wildlife Hits
+    const maxHits = weapon === 'bolt200' ? 12 : 6;
     const rawHits = Array.isArray(data.hits) && data.hits.length
-      ? data.hits.slice(0, 6)
+      ? data.hits.slice(0, maxHits)
       : (data.hitAnimalId ? [{ animalId: data.hitAnimalId, isHeadshot: !!data.isHeadshot, point: endPoint }] : []);
 
     let anyAnimalHit = anyHit;
